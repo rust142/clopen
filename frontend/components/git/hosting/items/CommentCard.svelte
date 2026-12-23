@@ -23,9 +23,11 @@
 		onSave: (body: string) => Promise<boolean>;
 		/** Omitted for the item body, which cannot be deleted on its own. */
 		onDelete?: () => void;
+		/** Add this comment to the open chat as a mention, never as a sent message. */
+		onMention?: () => void;
 	}
 
-	const { comment, authorUrl, onSave, onDelete }: Props = $props();
+	const { comment, authorUrl, onSave, onDelete, onMention }: Props = $props();
 
 	let editing = $state(false);
 	let draft = $state('');
@@ -89,6 +91,11 @@
 		menuOpen = false;
 		const ok = await copyText(comment.body);
 		showInfo(ok ? 'Copied' : 'Could not copy', ok ? 'Markdown copied.' : 'The clipboard refused the request.');
+	}
+
+	function mentionInChat() {
+		menuOpen = false;
+		onMention?.();
 	}
 </script>
 
@@ -165,6 +172,16 @@
 							Open in browser
 						</a>
 					{/if}
+				{#if onMention}
+					<button
+						type="button"
+						class="flex items-center gap-2 w-full px-3 h-8 text-xs bg-transparent border-none text-left text-slate-700 dark:text-slate-300 cursor-pointer hover:bg-violet-500/10"
+						onclick={mentionInChat}
+					>
+						<Icon name="lucide:at-sign" class="w-3.5 h-3.5" />
+						Mention in chat
+					</button>
+				{/if}
 					{#if comment.canModify}
 						<button
 							type="button"
