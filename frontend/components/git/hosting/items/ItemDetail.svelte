@@ -26,11 +26,13 @@
 	import TimelineEvent from './TimelineEvent.svelte';
 	import { clickOutside } from '$frontend/utils/click-outside';
 	import { copyText } from '$frontend/utils/clipboard';
-	import { showInfo } from '$frontend/stores/ui/notification.svelte';
+	import { addContextToChat, captureToChat, clientContext } from '$frontend/services/chat/mentions';
+	import { openPanel } from '$frontend/stores/ui/workspace.svelte';
+import { showInfo } from '$frontend/stores/ui/notification.svelte';
 	import { hostItemsStore, type DetailTab } from '$frontend/stores/features/git-hosting-items.svelte';
 	import { gitHostingStore } from '$frontend/stores/features/git-hosting.svelte';
 	import type { IconName } from '$shared/types/ui/icons';
-	import type { HostComment, HostItemEvent } from '$shared/types/git-hosting';
+import type { HostComment, HostItemEvent } from '$shared/types/git-hosting';
 
 	const detail = $derived(hostItemsStore.detail);
 	const isLoading = $derived(hostItemsStore.isLoadingDetail);
@@ -203,6 +205,38 @@
 		showInfo(ok ? 'Copied' : 'Could not copy', ok ? detail.url : 'The clipboard refused the request.');
 	}
 
+	function mentionInChat() {
+		menuOpen = false;
+		if (!detail) return;
+		openPanel('chat');
+		void captureToChat('git-item', {
+			id: detail.id,
+			kind: detail.kind,
+			identifier: detail.identifier,
+			title: detail.title
+		});
+	}
+
+	function mentionCommentInChat(comment: HostComment) {
+		if (!detail) return;
+		openPanel('chat');
+		addContextToChat([
+			clientContext({
+				kind: 'git-item',
+				label: `Comment by ${comment.author}`,
+				detail: `${isPullRequest ? 'PR' : 'Issue'} #${detail.identifier} · ${detail.title}`,
+				facts: [
+					['Item', `${isPullRequest ? 'PR' : 'Issue'} #${detail.identifier}`],
+					['Author', comment.author]
+				],
+				sections: [
+					{ title: 'Comment', body: comment.body },
+					...(comment.url ? [{ title: 'Comment link', body: comment.url }] : [])
+				]
+			})
+		]);
+	}
+
 </script>
 
 {#if isLoading}
@@ -279,6 +313,14 @@
 									Edit title
 								</button>
 							{/if}
+							<button
+								type="button"
+								class="flex items-center gap-2 w-full px-3 h-8 text-xs bg-transparent border-none text-left text-slate-700 dark:text-slate-300 cursor-pointer hover:bg-violet-500/10"
+								onclick={mentionInChat}
+							>
+								<Icon name="lucide:at-sign" class="w-3.5 h-3.5" />
+								Mention in chat
+							</button>
 							<button
 								type="button"
 								class="flex items-center gap-2 w-full px-3 h-8 text-xs bg-transparent border-none text-left text-slate-700 dark:text-slate-300 cursor-pointer hover:bg-violet-500/10"
@@ -519,6 +561,7 @@
 										authorUrl={profileUrl(comment.author)}
 										onSave={(body) => hostItemsStore.updateComment(comment, body)}
 										onDelete={() => hostItemsStore.deleteComment(comment)}
+										onMention={comment.author.toLowerCase() !== viewer?.toLowerCase() ? () => mentionCommentInChat(comment) : undefined}
 									/>
 								</div>
 							{/if}
