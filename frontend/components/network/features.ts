@@ -34,5 +34,17 @@ export const NETWORK_GROUPS: NetworkFeatureGroup[] = [
 				keywords: ['tls', 'ssl', 'certificate', 'cert', 'timeout', 'reachability']
 			}
 		]
+	},
+	{
+		name: 'Lookups',
+		features: [
+			{
+				id: 'dns',
+				label: 'DNS records',
+				description: 'A, AAAA, CNAME, MX, NS, SRV and TXT answers',
+				icon: 'lucide:globe',
+				keywords: ['dig', 'lookup', 'resolve', 'mx', 'txt', 'ns', 'cname', 'aaaa', 'srv']
+			}
+		]
 	}
 ];

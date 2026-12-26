@@ -14,6 +14,17 @@ import { createRouter } from '$shared/utils/ws-server';
 import { parseNetworkTarget } from '$shared/utils/network-target';
 import type { NetworkReport } from '$shared/types/network';
 import { checkDns, checkReach, checkTls } from './check';
+import { lookupRecords } from './dns';
+
+const DNS_TYPES = t.Union([
+	t.Literal('A'),
+	t.Literal('AAAA'),
+	t.Literal('MX'),
+	t.Literal('TXT'),
+	t.Literal('NS'),
+	t.Literal('CNAME'),
+	t.Literal('SRV')
+]);
 
 const targetField = t.String({ minLength: 1, maxLength: 2048 });
 
@@ -46,5 +57,17 @@ export const networkRouter = createRouter()
 			};
 
 			return { report, error: null };
+		}
+	)
+	.http(
+		'network:check-dns',
+		{
+			data: t.Object({ target: targetField, type: DNS_TYPES }),
+			response: t.Any()
+		},
+		async ({ data }) => {
+			const parsed = parseNetworkTarget(data.target);
+			if (!parsed.ok) return { report: null, error: parsed.error };
+			return { report: await lookupRecords(parsed.host, data.type), error: null };
 		}
 	);

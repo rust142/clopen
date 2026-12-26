@@ -10,6 +10,7 @@
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
 	import DiagnosticsPanel from './DiagnosticsPanel.svelte';
+	import DnsPanel from './DnsPanel.svelte';
 	import { NETWORK_GROUPS } from './features';
 	import { networkStore } from '$frontend/stores/features/network.svelte';
 
@@ -158,6 +159,8 @@
 			<div class="flex flex-1 min-h-0 min-w-0 flex-col">
 				{#if networkStore.activeFeature === 'diagnostics'}
 					<DiagnosticsPanel />
+				{:else if networkStore.activeFeature === 'dns'}
+					<DnsPanel />
 				{/if}
 			</div>
 		</div>
