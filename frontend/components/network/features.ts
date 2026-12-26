@@ -60,5 +60,17 @@ export const NETWORK_GROUPS: NetworkFeatureGroup[] = [
 				keywords: ['dig', 'lookup', 'resolve', 'mx', 'txt', 'ns', 'cname', 'aaaa', 'srv']
 			}
 		]
+	},
+	{
+		name: 'LAN',
+		features: [
+			{
+				id: 'ip',
+				label: 'IP in use',
+				description: 'Whether a LAN address is already taken',
+				icon: 'lucide:ethernet-port',
+				keywords: ['lan', 'subnet', 'cidr', 'free', 'taken', 'range']
+			}
+		]
 	}
 ];

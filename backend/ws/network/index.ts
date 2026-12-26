@@ -13,10 +13,12 @@ import { t } from 'elysia';
 import { createRouter } from '$shared/utils/ws-server';
 import { parseNetworkTarget } from '$shared/utils/network-target';
 import { parsePortSpec } from '$shared/utils/port-spec';
+import { parseIpSpec } from '$shared/utils/ip-spec';
 import type { NetworkReport } from '$shared/types/network';
 import { checkDns, checkReach, checkTls } from './check';
 import { lookupRecords } from './dns';
 import { checkHttp } from './http';
+import { checkLanIps, detectLanSegments } from './ip';
 import { checkPorts } from './scan';
 
 const DNS_TYPES = t.Union([
@@ -91,5 +93,19 @@ export const networkRouter = createRouter()
 			const ports = parsePortSpec(data.ports);
 			if (!ports.ok) return { report: null, error: ports.error };
 			return { report: await checkPorts(parsed.host, ports.ports), error: null };
+		}
+	)
+	.http(
+		'network:detect-lan',
+		{ response: t.Any() },
+		async () => ({ segments: detectLanSegments(), error: null })
+	)
+	.http(
+		'network:check-ip',
+		{ data: t.Object({ spec: t.String({ minLength: 1, maxLength: 512 }) }), response: t.Any() },
+		async ({ data }) => {
+			const parsed = parseIpSpec(data.spec);
+			if (!parsed.ok) return { report: null, error: parsed.error };
+			return { report: await checkLanIps(data.spec.trim(), parsed.ips), error: null };
 		}
 	);
