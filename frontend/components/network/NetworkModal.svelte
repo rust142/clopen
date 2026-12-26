@@ -11,6 +11,7 @@
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
 	import DiagnosticsPanel from './DiagnosticsPanel.svelte';
 	import DnsPanel from './DnsPanel.svelte';
+	import HttpPanel from './HttpPanel.svelte';
 	import { NETWORK_GROUPS } from './features';
 	import { networkStore } from '$frontend/stores/features/network.svelte';
 
@@ -161,6 +162,8 @@
 					<DiagnosticsPanel />
 				{:else if networkStore.activeFeature === 'dns'}
 					<DnsPanel />
+				{:else if networkStore.activeFeature === 'http'}
+					<HttpPanel />
 				{/if}
 			</div>
 		</div>

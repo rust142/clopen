@@ -32,6 +32,13 @@ export const NETWORK_GROUPS: NetworkFeatureGroup[] = [
 				description: 'DNS, port reachability and TLS certificate',
 				icon: 'lucide:radar',
 				keywords: ['tls', 'ssl', 'certificate', 'cert', 'timeout', 'reachability']
+			},
+			{
+				id: 'http',
+				label: 'HTTP check',
+				description: 'Status, redirects, headers and size',
+				icon: 'lucide:send-horizontal',
+				keywords: ['curl', 'request', 'status', 'redirect', 'headers']
 			}
 		]
 	},

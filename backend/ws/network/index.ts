@@ -15,6 +15,7 @@ import { parseNetworkTarget } from '$shared/utils/network-target';
 import type { NetworkReport } from '$shared/types/network';
 import { checkDns, checkReach, checkTls } from './check';
 import { lookupRecords } from './dns';
+import { checkHttp } from './http';
 
 const DNS_TYPES = t.Union([
 	t.Literal('A'),
@@ -70,4 +71,9 @@ export const networkRouter = createRouter()
 			if (!parsed.ok) return { report: null, error: parsed.error };
 			return { report: await lookupRecords(parsed.host, data.type), error: null };
 		}
+	)
+	.http(
+		'network:check-http',
+		{ data: t.Object({ target: targetField }), response: t.Any() },
+		async ({ data }) => ({ report: await checkHttp(data.target), error: null })
 	);
