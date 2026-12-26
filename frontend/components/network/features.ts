@@ -39,6 +39,13 @@ export const NETWORK_GROUPS: NetworkFeatureGroup[] = [
 				description: 'Status, redirects, headers and size',
 				icon: 'lucide:send-horizontal',
 				keywords: ['curl', 'request', 'status', 'redirect', 'headers']
+			},
+			{
+				id: 'ports',
+				label: 'Port scan',
+				description: 'Which ports on a host accept a connect',
+				icon: 'lucide:scan-line',
+				keywords: ['nmap', 'scan', 'tcp', 'connect']
 			}
 		]
 	},

@@ -12,6 +12,7 @@
 	import DiagnosticsPanel from './DiagnosticsPanel.svelte';
 	import DnsPanel from './DnsPanel.svelte';
 	import HttpPanel from './HttpPanel.svelte';
+	import PortScanPanel from './PortScanPanel.svelte';
 	import { NETWORK_GROUPS } from './features';
 	import { networkStore } from '$frontend/stores/features/network.svelte';
 
@@ -164,6 +165,8 @@
 					<DnsPanel />
 				{:else if networkStore.activeFeature === 'http'}
 					<HttpPanel />
+				{:else if networkStore.activeFeature === 'ports'}
+					<PortScanPanel />
 				{/if}
 			</div>
 		</div>

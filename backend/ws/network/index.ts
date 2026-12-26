@@ -12,10 +12,12 @@
 import { t } from 'elysia';
 import { createRouter } from '$shared/utils/ws-server';
 import { parseNetworkTarget } from '$shared/utils/network-target';
+import { parsePortSpec } from '$shared/utils/port-spec';
 import type { NetworkReport } from '$shared/types/network';
 import { checkDns, checkReach, checkTls } from './check';
 import { lookupRecords } from './dns';
 import { checkHttp } from './http';
+import { checkPorts } from './scan';
 
 const DNS_TYPES = t.Union([
 	t.Literal('A'),
@@ -76,4 +78,18 @@ export const networkRouter = createRouter()
 		'network:check-http',
 		{ data: t.Object({ target: targetField }), response: t.Any() },
 		async ({ data }) => ({ report: await checkHttp(data.target), error: null })
+	)
+	.http(
+		'network:check-ports',
+		{
+			data: t.Object({ target: targetField, ports: t.String({ minLength: 1, maxLength: 4096 }) }),
+			response: t.Any()
+		},
+		async ({ data }) => {
+			const parsed = parseNetworkTarget(data.target);
+			if (!parsed.ok) return { report: null, error: parsed.error };
+			const ports = parsePortSpec(data.ports);
+			if (!ports.ok) return { report: null, error: ports.error };
+			return { report: await checkPorts(parsed.host, ports.ports), error: null };
+		}
 	);
