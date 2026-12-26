@@ -86,6 +86,120 @@
 				{/if}
 			</section>
 
+			{#if report.securityHeaders.length}
+				<section
+					class="flex flex-col gap-2 p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+				>
+					<div class="flex items-center gap-2">
+						<Icon name="lucide:shield-check" class="w-4 h-4 shrink-0 text-slate-500" />
+						<span class="text-xs font-semibold text-slate-800 dark:text-slate-200">
+							Security headers
+						</span>
+					</div>
+					<ul class="flex flex-col divide-y divide-slate-100 dark:divide-slate-800">
+						{#each report.securityHeaders as header (header.name)}
+							<li class="flex items-start gap-2 py-1.5 min-w-0 text-[11px]">
+								<span
+									class="mt-1 w-1.5 h-1.5 rounded-full shrink-0
+										{header.status === 'ok'
+										? 'bg-emerald-500'
+										: header.status === 'warn'
+											? 'bg-amber-500'
+											: 'bg-rose-500'}"
+									title={header.status}
+								></span>
+								<div class="flex flex-col gap-0.5 min-w-0 flex-1">
+									<span class="font-mono text-slate-800 dark:text-slate-200 break-all">
+										{header.name}
+									</span>
+									<span class="text-slate-500 dark:text-slate-400 break-words">
+										{header.note}{#if header.value}
+											<span class="font-mono"> · {header.value}</span>
+										{/if}
+									</span>
+								</div>
+							</li>
+						{/each}
+					</ul>
+				</section>
+			{/if}
+
+			{#if report.techHints.length}
+				<section
+					class="flex flex-col gap-2 p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+				>
+					<div class="flex items-center gap-2">
+						<Icon name="lucide:fingerprint-pattern" class="w-4 h-4 shrink-0 text-slate-500" />
+						<span class="text-xs font-semibold text-slate-800 dark:text-slate-200">Tech hints</span>
+					</div>
+					<ul class="flex flex-wrap gap-1.5">
+						{#each report.techHints as hint (hint.name)}
+							<li
+								class="flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-violet-500/10 text-[11px] text-violet-700 dark:text-violet-300"
+								title="Source: {hint.source}"
+							>
+								<span class="font-medium">{hint.name}</span>
+								<span class="font-mono text-[10px] text-violet-500/80 dark:text-violet-400/80">
+									{hint.source}
+								</span>
+							</li>
+						{/each}
+					</ul>
+				</section>
+			{/if}
+
+			{#if report.cookies.length}
+				<section
+					class="flex flex-col gap-2 p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+				>
+					<div class="flex items-center gap-2">
+						<Icon name="lucide:cookie" class="w-4 h-4 shrink-0 text-slate-500" />
+						<span class="text-xs font-semibold text-slate-800 dark:text-slate-200">
+							Cookies ({report.cookies.length})
+						</span>
+					</div>
+					<ul class="flex flex-col divide-y divide-slate-100 dark:divide-slate-800">
+						{#each report.cookies as cookie, index (index)}
+							<li class="flex flex-col gap-1 py-1.5 min-w-0 text-[11px]">
+								<div class="flex flex-wrap items-center gap-1.5 min-w-0">
+									<span class="font-mono text-slate-800 dark:text-slate-200 break-all">
+										{cookie.name}
+									</span>
+									<span class="ml-auto flex flex-wrap items-center gap-1 shrink-0">
+										<span
+											class="px-1.5 py-0.5 rounded-md text-[10px] {cookie.secure
+												? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+												: 'bg-rose-500/10 text-rose-700 dark:text-rose-300'}"
+										>
+											Secure
+										</span>
+										<span
+											class="px-1.5 py-0.5 rounded-md text-[10px] {cookie.httpOnly
+												? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+												: 'bg-rose-500/10 text-rose-700 dark:text-rose-300'}"
+										>
+											HttpOnly
+										</span>
+										<span
+											class="px-1.5 py-0.5 rounded-md text-[10px] {cookie.sameSite
+												? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+												: 'bg-rose-500/10 text-rose-700 dark:text-rose-300'}"
+										>
+											SameSite{cookie.sameSite ? `=${cookie.sameSite}` : ''}
+										</span>
+									</span>
+								</div>
+								{#if cookie.issues.length}
+									<span class="text-amber-600 dark:text-amber-400">
+										{cookie.issues.join(' · ')}
+									</span>
+								{/if}
+							</li>
+						{/each}
+					</ul>
+				</section>
+			{/if}
+
 			{#if report.hops.length > 1}
 				<section
 					class="flex flex-col gap-2 p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
@@ -123,7 +237,7 @@
 						</span>
 					</div>
 					<dl class="flex flex-col divide-y divide-slate-100 dark:divide-slate-800 text-[11px]">
-						{#each report.headers as header (header.name)}
+						{#each report.headers as header, index (`${header.name}:${index}`)}
 							<div class="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] gap-2 py-1.5">
 								<dt class="font-mono text-slate-500 dark:text-slate-400 break-all">
 									{header.name}

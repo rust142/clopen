@@ -55,6 +55,31 @@ export interface HttpHeader {
 	value: string;
 }
 
+/** One security header the final response did or did not send. */
+export interface HttpSecurityHeader {
+	name: string;
+	present: boolean;
+	value: string | null;
+	status: 'ok' | 'warn' | 'missing';
+	note: string;
+}
+
+/** A technology guess with where it came from — never a bare claim. */
+export interface HttpTechHint {
+	name: string;
+	/** Header or cookie name that gave it away. */
+	source: string;
+}
+
+/** Flags parsed from one Set-Cookie header, plus what is missing. */
+export interface HttpCookieFlag {
+	name: string;
+	secure: boolean;
+	httpOnly: boolean;
+	sameSite: string | null;
+	issues: string[];
+}
+
 export interface HttpReport {
 	/** What was asked for, before any scheme defaulting. */
 	url: string;
@@ -64,6 +89,9 @@ export interface HttpReport {
 	statusText: string;
 	hops: HttpHop[];
 	headers: HttpHeader[];
+	securityHeaders: HttpSecurityHeader[];
+	techHints: HttpTechHint[];
+	cookies: HttpCookieFlag[];
 	/** Declared Content-Length, or the bytes actually read when none was sent. */
 	bytes: number | null;
 	totalMs: number;
