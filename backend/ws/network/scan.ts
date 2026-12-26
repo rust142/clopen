@@ -9,6 +9,7 @@
  */
 
 import type { PortScanEntry, PortScanReport } from '$shared/types/network';
+import { portService } from '$shared/utils/port-services';
 import { describeError, tcpConnectMs } from './probe';
 
 /** Sockets open at once. Wide enough to be quick, narrow enough to stay polite. */
@@ -23,10 +24,17 @@ export async function checkPorts(host: string, ports: number[]): Promise<PortSca
 		while (cursor < ports.length) {
 			const index = cursor++;
 			const port = ports[index];
+			const service = portService(port);
 			try {
-				entries[index] = { port, open: true, ms: await tcpConnectMs(host, port), reason: null };
+				entries[index] = {
+					port,
+					service,
+					open: true,
+					ms: await tcpConnectMs(host, port),
+					reason: null
+				};
 			} catch (error) {
-				entries[index] = { port, open: false, ms: null, reason: describeError(error) };
+				entries[index] = { port, service, open: false, ms: null, reason: describeError(error) };
 			}
 		}
 	}

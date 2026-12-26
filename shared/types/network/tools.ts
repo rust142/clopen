@@ -53,6 +53,8 @@ export interface HttpReport {
 
 export interface PortScanEntry {
 	port: number;
+	/** Conventional service name, or null when the port has none. */
+	service: string | null;
 	open: boolean;
 	/** Connect time, only for an open port. */
 	ms: number | null;

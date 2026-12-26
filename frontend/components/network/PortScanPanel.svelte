@@ -7,10 +7,12 @@
 <script lang="ts">
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { networkPortScanStore as store } from '$frontend/stores/features/network-port-scan.svelte';
+	import { PORT_PRESETS } from '$shared/utils/port-services';
 
 	const report = $derived(store.report);
 	const open = $derived(report?.entries.filter((entry) => entry.open) ?? []);
 	const closed = $derived(report?.entries.filter((entry) => !entry.open) ?? []);
+	const activePreset = $derived(PORT_PRESETS.find((preset) => preset.ports === store.ports)?.id ?? null);
 
 	function submit(event: SubmitEvent): void {
 		event.preventDefault();
@@ -64,6 +66,26 @@
 	</button>
 </form>
 
+<div
+	class="flex flex-wrap items-center gap-1.5 px-3 py-2 shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
+>
+	<span class="text-[11px] text-slate-500 dark:text-slate-400 shrink-0">Presets</span>
+	{#each PORT_PRESETS as preset (preset.id)}
+		{@const active = activePreset === preset.id}
+		<button
+			type="button"
+			class="flex items-center h-6 px-2 rounded-md border-none text-[11px] font-medium cursor-pointer transition-all duration-150
+				{active
+				? 'bg-violet-500/10 text-violet-600 dark:text-violet-400'
+				: 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-violet-500/10 hover:text-violet-600 dark:hover:text-violet-400'}"
+			title={preset.hint}
+			onclick={() => (store.ports = preset.ports)}
+		>
+			{preset.label}
+		</button>
+	{/each}
+</div>
+
 <div class="flex-1 min-h-0 overflow-y-auto bg-slate-50 dark:bg-slate-950">
 	<div class="flex flex-col gap-3 p-3">
 		{#if store.error}
@@ -111,10 +133,15 @@
 					<ul class="flex flex-col divide-y divide-slate-100 dark:divide-slate-800">
 						{#each open as entry (entry.port)}
 							<li class="flex items-center gap-2 py-1.5 min-w-0">
-								<span class="font-mono text-xs text-slate-800 dark:text-slate-200">
+								<span class="font-mono text-xs text-slate-800 dark:text-slate-200 shrink-0">
 									:{entry.port}
 								</span>
-								<span class="ml-auto font-mono text-[11px] text-slate-500 dark:text-slate-400">
+								{#if entry.service}
+									<span class="font-mono text-[11px] text-violet-600 dark:text-violet-400 truncate">
+										{entry.service}
+									</span>
+								{/if}
+								<span class="ml-auto font-mono text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
 									{entry.ms ?? '—'} ms
 								</span>
 							</li>
@@ -140,8 +167,13 @@
 					<ul class="flex flex-col divide-y divide-slate-100 dark:divide-slate-800 pt-2">
 						{#each closed as entry (entry.port)}
 							<li class="flex items-center gap-2 py-1.5 min-w-0 text-[11px]">
-								<span class="font-mono text-slate-700 dark:text-slate-300">:{entry.port}</span>
-								<span class="ml-auto text-slate-500 dark:text-slate-400 truncate max-w-[70%]">
+								<span class="font-mono text-slate-700 dark:text-slate-300 shrink-0">:{entry.port}</span>
+								{#if entry.service}
+									<span class="font-mono text-[10px] text-slate-500 dark:text-slate-400 shrink-0">
+										{entry.service}
+									</span>
+								{/if}
+								<span class="ml-auto text-slate-500 dark:text-slate-400 truncate max-w-[60%]">
 									{entry.reason ?? 'closed'}
 								</span>
 							</li>
