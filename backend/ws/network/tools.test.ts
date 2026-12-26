@@ -76,7 +76,13 @@ describe('summarizeRdap', () => {
 						entities: [
 							{
 								roles: ['abuse'],
-								vcardArray: ['vcard', [['fn', {}, 'text', 'Abuse Desk']]]
+								vcardArray: [
+									'vcard',
+									[
+										['fn', {}, 'text', 'Abuse Desk'],
+										['email', {}, 'text', 'abuse@example.com']
+									]
+								]
 							}
 						]
 					}
@@ -94,6 +100,7 @@ describe('summarizeRdap', () => {
 			{ role: 'registrar', name: 'Example Registrar' },
 			{ role: 'abuse', name: 'Abuse Desk' }
 		]);
+		expect(report.emails).toEqual([{ address: 'abuse@example.com', role: 'abuse' }]);
 		expect(report.statuses).toEqual(['active', 'client transfer prohibited']);
 		expect(report.link).toBe('https://rdap.example.com/domain/example.com');
 		expect(report.error).toBeNull();

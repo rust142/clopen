@@ -9,6 +9,7 @@
 
 import { isIP } from 'node:net';
 import type {
+	WhoisEmail,
 	WhoisEntity,
 	WhoisField,
 	WhoisKind,
@@ -82,6 +83,7 @@ export async function checkWhois(raw: string): Promise<WhoisReport> {
 			title: null,
 			fields: [],
 			entities: [],
+			emails: [],
 			nameservers: [],
 			statuses: [],
 			link: null,
@@ -96,6 +98,7 @@ export async function checkWhois(raw: string): Promise<WhoisReport> {
 		title: null,
 		fields: [],
 		entities: [],
+		emails: [],
 		nameservers: [],
 		statuses: [],
 		link: null,
@@ -151,6 +154,7 @@ export function summarizeRdap(
 			title: null,
 			fields: [],
 			entities: [],
+			emails: [],
 			nameservers: [],
 			statuses: [],
 			link: null,
@@ -168,7 +172,8 @@ export function summarizeRdap(
 
 	const statuses = stringList(data.status);
 	const entities: WhoisEntity[] = [];
-	collectEntities(data.entities, entities);
+	const emails: WhoisEmail[] = [];
+	collectEntities(data.entities, entities, emails);
 	const nameservers = collectNameservers(data.nameservers);
 
 	let title: string | null = null;
@@ -210,6 +215,7 @@ export function summarizeRdap(
 		title,
 		fields,
 		entities,
+		emails,
 		nameservers,
 		statuses,
 		link: findLink(data.links),
@@ -262,21 +268,45 @@ function collectNameservers(value: unknown): string[] {
 	return out;
 }
 
-function collectEntities(value: unknown, out: WhoisEntity[]): void {
+function collectEntities(value: unknown, out: WhoisEntity[], emails: WhoisEmail[]): void {
 	if (!Array.isArray(value)) return;
 	for (const item of value) {
 		const entity = asRecord(item);
 		if (!entity) continue;
 		const roles = stringList(entity.roles);
+		const role = roles.join(', ');
 		const name = entityName(entity);
-		if (roles.length && name) {
-			const role = roles.join(', ');
+		if (role && name) {
 			if (!out.some((existing) => existing.role === role && existing.name === name)) {
 				out.push({ role, name });
 			}
 		}
-		collectEntities(entity.entities, out);
+		for (const address of entityEmails(entity)) {
+			const key = address.toLowerCase();
+			const existing = emails.find((entry) => entry.address.toLowerCase() === key);
+			if (!existing) emails.push({ address, role: role || 'contact' });
+			else if (role && !existing.role.split(', ').includes(role)) existing.role += `, ${role}`;
+		}
+		collectEntities(entity.entities, out, emails);
 	}
+}
+
+/** Published `email` properties from an entity vCard, or an RDAP `email` field. */
+function entityEmails(entity: Record<string, unknown>): string[] {
+	const out: string[] = [];
+	const vcard = entity.vcardArray;
+	if (Array.isArray(vcard) && Array.isArray(vcard[1])) {
+		for (const property of vcard[1]) {
+			if (!Array.isArray(property) || property.length < 4) continue;
+			const key = typeof property[0] === 'string' ? property[0].toLowerCase() : '';
+			if (key !== 'email') continue;
+			const text = vcardValue(property[3]);
+			if (text && text.includes('@')) out.push(text);
+		}
+	}
+	const direct = firstString(entity.email);
+	if (direct && direct.includes('@')) out.push(direct);
+	return out;
 }
 
 /** vCard `fn` is the display name; fall back to `org`. */

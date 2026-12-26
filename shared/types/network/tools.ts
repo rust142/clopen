@@ -216,12 +216,20 @@ export interface WhoisEntity {
 	name: string;
 }
 
+/** One published contact address, with the entity role that published it. */
+export interface WhoisEmail {
+	address: string;
+	role: string;
+}
+
 export interface WhoisReport {
 	query: string;
 	kind: WhoisKind;
 	title: string | null;
 	fields: WhoisField[];
 	entities: WhoisEntity[];
+	/** Contact addresses from the registry vCards, deduplicated. */
+	emails: WhoisEmail[];
 	nameservers: string[];
 	statuses: string[];
 	link: string | null;

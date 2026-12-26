@@ -142,6 +142,36 @@
 					</section>
 				{/if}
 
+				{#if report.emails.length}
+					<section
+						class="flex flex-col gap-2 p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+					>
+						<div class="flex items-center gap-2">
+							<Icon name="lucide:mail" class="w-4 h-4 shrink-0 text-slate-500" />
+							<span class="text-xs font-semibold text-slate-800 dark:text-slate-200">
+								Contact emails ({report.emails.length})
+							</span>
+						</div>
+						<ul class="flex flex-col divide-y divide-slate-100 dark:divide-slate-800">
+							{#each report.emails as email (email.address)}
+								<li class="flex flex-wrap items-center gap-x-2 gap-y-1 py-1.5 min-w-0">
+									<a
+										class="font-mono text-[11px] text-violet-600 dark:text-violet-400 hover:underline break-all min-w-0"
+										href="mailto:{email.address}"
+									>
+										{email.address}
+									</a>
+									<span
+										class="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono text-[10px] text-slate-600 dark:text-slate-400 shrink-0"
+									>
+										{email.role}
+									</span>
+								</li>
+							{/each}
+						</ul>
+					</section>
+				{/if}
+
 				{#if report.nameservers.length}
 					<section
 						class="flex flex-col gap-2 p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
