@@ -5,9 +5,23 @@
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import NetworkBar from './NetworkBar.svelte';
 	import { networkHttpStore as store } from '$frontend/stores/features/network-http.svelte';
-	import type { HttpReport } from '$shared/types/network';
+	import type { HttpReport, HttpSecurityHeader } from '$shared/types/network';
 
 	const report = $derived(store.report);
+	const securityHeaders = $derived(report?.securityHeaders ?? []);
+	const coreHeaders = $derived(securityHeaders.filter((header) => header.group === 'core'));
+	const extendedHeaders = $derived(securityHeaders.filter((header) => header.group === 'extended'));
+	const extendedFlags = $derived(
+		extendedHeaders.filter((header) => header.status === 'warn' || header.status === 'missing').length
+	);
+	let showExtended = $state(false);
+
+	function headerTone(header: HttpSecurityHeader): string {
+		if (header.status === 'ok') return 'bg-emerald-500';
+		if (header.status === 'warn') return 'bg-amber-500';
+		if (header.status === 'info') return 'bg-sky-500';
+		return header.group === 'core' ? 'bg-rose-500' : 'bg-slate-400';
+	}
 
 	function statusTone(report: HttpReport): string {
 		if (report.status >= 200 && report.status < 400) {
@@ -86,7 +100,7 @@
 				{/if}
 			</section>
 
-			{#if report.securityHeaders.length}
+			{#if coreHeaders.length}
 				<section
 					class="flex flex-col gap-2 p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
 				>
@@ -96,33 +110,62 @@
 							Security headers
 						</span>
 					</div>
-					<ul class="flex flex-col divide-y divide-slate-100 dark:divide-slate-800">
-						{#each report.securityHeaders as header (header.name)}
-							<li class="flex items-start gap-2 py-1.5 min-w-0 text-[11px]">
-								<span
-									class="mt-1 w-1.5 h-1.5 rounded-full shrink-0
-										{header.status === 'ok'
-										? 'bg-emerald-500'
-										: header.status === 'warn'
-											? 'bg-amber-500'
-											: 'bg-rose-500'}"
-									title={header.status}
-								></span>
-								<div class="flex flex-col gap-0.5 min-w-0 flex-1">
-									<span class="font-mono text-slate-800 dark:text-slate-200 break-all">
-										{header.name}
-									</span>
-									<span class="text-slate-500 dark:text-slate-400 break-words">
-										{header.note}{#if header.value}
-											<span class="font-mono"> · {header.value}</span>
-										{/if}
-									</span>
-								</div>
-							</li>
-						{/each}
-					</ul>
+					{@render headerRows(coreHeaders)}
 				</section>
 			{/if}
+
+			{#if extendedHeaders.length}
+				<section
+					class="flex flex-col gap-2 p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+				>
+					<button
+						type="button"
+						class="flex items-center gap-2 text-left"
+						onclick={() => (showExtended = !showExtended)}
+						aria-expanded={showExtended}
+					>
+						<Icon name="lucide:shield-alert" class="w-4 h-4 shrink-0 text-slate-500" />
+						<span class="text-xs font-semibold text-slate-800 dark:text-slate-200">
+							Extended checks ({extendedHeaders.length})
+						</span>
+						{#if extendedFlags}
+							<span class="text-[11px] text-amber-600 dark:text-amber-400">
+								{extendedFlags} flagged
+							</span>
+						{/if}
+						<Icon
+							name={showExtended ? 'lucide:chevron-down' : 'lucide:chevron-right'}
+							class="w-3.5 h-3.5 shrink-0 ml-auto text-slate-400"
+						/>
+					</button>
+					{#if showExtended}
+						{@render headerRows(extendedHeaders)}
+					{/if}
+				</section>
+			{/if}
+
+			{#snippet headerRows(headers: HttpSecurityHeader[])}
+				<ul class="flex flex-col divide-y divide-slate-100 dark:divide-slate-800">
+					{#each headers as header (header.name)}
+						<li class="flex items-start gap-2 py-1.5 min-w-0 text-[11px]">
+							<span
+								class="mt-1 w-1.5 h-1.5 rounded-full shrink-0 {headerTone(header)}"
+								title={header.status}
+							></span>
+							<div class="flex flex-col gap-0.5 min-w-0 flex-1">
+								<span class="font-mono text-slate-800 dark:text-slate-200 break-all">
+									{header.name}
+								</span>
+								<span class="text-slate-500 dark:text-slate-400 break-words">
+									{header.note}{#if header.value}
+										<span class="font-mono"> · {header.value}</span>
+									{/if}
+								</span>
+							</div>
+						</li>
+					{/each}
+				</ul>
+			{/snippet}
 
 			{#if report.techHints.length}
 				<section

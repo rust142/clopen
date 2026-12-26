@@ -55,13 +55,20 @@ export interface HttpHeader {
 	value: string;
 }
 
+/** `info` marks an observation that is not a flaw on its own. */
+export type HttpHeaderStatus = 'ok' | 'warn' | 'missing' | 'info';
+
+/** Core headers every site should send; extended ones depend on the context. */
+export type HttpHeaderGroup = 'core' | 'extended';
+
 /** One security header the final response did or did not send. */
 export interface HttpSecurityHeader {
 	name: string;
 	present: boolean;
 	value: string | null;
-	status: 'ok' | 'warn' | 'missing';
+	status: HttpHeaderStatus;
 	note: string;
+	group: HttpHeaderGroup;
 }
 
 /** A technology guess with where it came from — never a bare claim. */

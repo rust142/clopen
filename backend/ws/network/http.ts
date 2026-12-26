@@ -55,83 +55,240 @@ export function analyzeSecurityHeaders(headers: HttpHeader[]): HttpSecurityHeade
 	const map = new Map(headers.map((header) => [header.name.toLowerCase(), header.value]));
 	const result: HttpSecurityHeader[] = [];
 	const has = (name: string): string | null => map.get(name) ?? null;
+	const add = (
+		group: HttpSecurityHeader['group'],
+		name: string,
+		value: string | null,
+		status: HttpSecurityHeader['status'],
+		note: string
+	): void => {
+		result.push({ group, name, present: value !== null, value, status, note });
+	};
 
 	const csp = has('content-security-policy');
-	result.push({
-		name: 'Content-Security-Policy',
-		present: csp !== null,
-		value: csp,
-		status: csp ? 'ok' : 'missing',
-		note: csp ? 'Declared' : 'No CSP — injected scripts are unconstrained'
-	});
+	add(
+		'core',
+		'Content-Security-Policy',
+		csp,
+		csp ? 'ok' : 'missing',
+		csp ? 'Declared' : 'No CSP — injected scripts are unconstrained'
+	);
 
 	const hsts = has('strict-transport-security');
 	if (!hsts) {
-		result.push({
-			name: 'Strict-Transport-Security',
-			present: false,
-			value: null,
-			status: 'missing',
-			note: 'No HSTS — browsers may still try plain HTTP once'
-		});
+		add(
+			'core',
+			'Strict-Transport-Security',
+			null,
+			'missing',
+			'No HSTS — browsers may still try plain HTTP once'
+		);
 	} else {
 		const maxAge = /max-age=(\d+)/i.exec(hsts)?.[1];
 		const weak = maxAge !== undefined && Number(maxAge) === 0;
-		result.push({
-			name: 'Strict-Transport-Security',
-			present: true,
-			value: hsts,
-			status: weak ? 'warn' : 'ok',
-			note: weak ? 'max-age=0 disables HSTS' : 'HTTPS enforced'
-		});
+		add(
+			'core',
+			'Strict-Transport-Security',
+			hsts,
+			weak ? 'warn' : 'ok',
+			weak ? 'max-age=0 disables HSTS' : 'HTTPS enforced'
+		);
 	}
 
 	const nosniff = has('x-content-type-options');
-	result.push({
-		name: 'X-Content-Type-Options',
-		present: nosniff !== null,
-		value: nosniff,
-		status: nosniff === null ? 'missing' : nosniff.toLowerCase().includes('nosniff') ? 'ok' : 'warn',
-		note:
-			nosniff === null
-				? 'Missing — browsers may sniff responses'
-				: nosniff.toLowerCase().includes('nosniff')
-					? 'nosniff'
-					: 'Value is not nosniff'
-	});
+	add(
+		'core',
+		'X-Content-Type-Options',
+		nosniff,
+		nosniff === null ? 'missing' : nosniff.toLowerCase().includes('nosniff') ? 'ok' : 'warn',
+		nosniff === null
+			? 'Missing — browsers may sniff responses'
+			: nosniff.toLowerCase().includes('nosniff')
+				? 'nosniff'
+				: 'Value is not nosniff'
+	);
 
 	const frame = has('x-frame-options');
 	const frameGood = frame !== null && /^(deny|sameorigin)$/i.test(frame.trim());
-	result.push({
-		name: 'X-Frame-Options',
-		present: frame !== null,
-		value: frame,
-		status: frame === null ? 'missing' : frameGood ? 'ok' : 'warn',
-		note:
-			frame === null
-				? 'Missing — framing is not restricted (CSP frame-ancestors also covers this)'
-				: frameGood
-					? 'Framing restricted'
-					: 'Unexpected value'
-	});
+	add(
+		'core',
+		'X-Frame-Options',
+		frame,
+		frame === null ? 'missing' : frameGood ? 'ok' : 'warn',
+		frame === null
+			? 'Missing — framing is not restricted (CSP frame-ancestors also covers this)'
+			: frameGood
+				? 'Framing restricted'
+				: 'Unexpected value'
+	);
 
 	const referrer = has('referrer-policy');
-	result.push({
-		name: 'Referrer-Policy',
-		present: referrer !== null,
-		value: referrer,
-		status: referrer ? 'ok' : 'missing',
-		note: referrer ? 'Declared' : 'Missing — full URLs may leak to other origins'
-	});
+	add(
+		'core',
+		'Referrer-Policy',
+		referrer,
+		referrer ? 'ok' : 'missing',
+		referrer ? 'Declared' : 'Missing — full URLs may leak to other origins'
+	);
 
 	const permissions = has('permissions-policy');
-	result.push({
-		name: 'Permissions-Policy',
-		present: permissions !== null,
-		value: permissions,
-		status: permissions ? 'ok' : 'missing',
-		note: permissions ? 'Declared' : 'Missing — browser features are not restricted'
-	});
+	add(
+		'core',
+		'Permissions-Policy',
+		permissions,
+		permissions ? 'ok' : 'missing',
+		permissions ? 'Declared' : 'Missing — browser features are not restricted'
+	);
+
+	// Extended checks: real gaps in some contexts, noise in others, so they are
+	// reported separately and never dressed up as a core failure.
+
+	const coop = has('cross-origin-opener-policy');
+	const coopValue = coop?.trim().toLowerCase() ?? null;
+	add(
+		'extended',
+		'Cross-Origin-Opener-Policy',
+		coop,
+		coop === null
+			? 'missing'
+			: coopValue === 'same-origin' || coopValue === 'same-origin-allow-popups'
+				? 'ok'
+				: coopValue === 'unsafe-none'
+					? 'warn'
+					: 'ok',
+		coop === null
+			? 'Missing — cross-origin windows keep a reference to this one'
+			: coopValue === 'unsafe-none'
+				? 'unsafe-none explicitly opts out of isolation'
+				: 'Cross-origin opener isolated'
+	);
+
+	const coep = has('cross-origin-embedder-policy');
+	const coepValue = coep?.trim().toLowerCase() ?? null;
+	add(
+		'extended',
+		'Cross-Origin-Embedder-Policy',
+		coep,
+		coep === null
+			? 'info'
+			: coepValue === 'require-corp' || coepValue === 'credentialless'
+				? 'ok'
+				: coepValue === 'unsafe-none'
+					? 'warn'
+					: 'ok',
+		coep === null
+			? 'Only needed for cross-origin isolation (SharedArrayBuffer, precise timers)'
+			: coepValue === 'unsafe-none'
+				? 'unsafe-none explicitly disables isolation'
+				: 'Cross-origin isolation enabled'
+	);
+
+	const corp = has('cross-origin-resource-policy');
+	const corpValue = corp?.trim().toLowerCase() ?? null;
+	add(
+		'extended',
+		'Cross-Origin-Resource-Policy',
+		corp,
+		corp === null
+			? 'info'
+			: corpValue === 'same-origin' || corpValue === 'same-site' || corpValue === 'cross-origin'
+				? 'ok'
+				: 'warn',
+		corp === null
+			? 'Only enforced alongside COEP — protects resources from cross-origin reads'
+			: corpValue === 'cross-origin'
+				? 'Any origin may embed this resource'
+				: 'Embedding restricted'
+	);
+
+	const acao = has('access-control-allow-origin');
+	const acac = has('access-control-allow-credentials');
+	const acaoValue = acao?.trim() ?? null;
+	const credentials = acac?.trim().toLowerCase() === 'true';
+	add(
+		'extended',
+		'Access-Control-Allow-Origin',
+		acao,
+		acao === null
+			? 'ok'
+			: acaoValue === '*' && credentials
+				? 'warn'
+				: acaoValue === '*'
+					? 'info'
+					: 'ok',
+		acao === null
+			? 'No CORS — cross-origin reads blocked by default'
+			: acaoValue === '*' && credentials
+				? 'Wildcard origin with credentials — browsers reject this pair'
+				: acaoValue === '*'
+					? 'Any origin can read responses'
+					: `Restricted to ${acaoValue}`
+	);
+
+	const cacheControl = has('cache-control');
+	const cacheValue = cacheControl?.toLowerCase() ?? '';
+	const publicCache = cacheValue.includes('public');
+	const hasSetCookie = map.has('set-cookie');
+	add(
+		'extended',
+		'Cache-Control',
+		cacheControl,
+		cacheControl === null ? 'missing' : publicCache && hasSetCookie ? 'warn' : 'ok',
+		cacheControl === null
+			? 'No Cache-Control — shared caches may store this response'
+			: publicCache && hasSetCookie
+				? 'public with Set-Cookie — a shared cache may store the session'
+				: 'Cache policy declared'
+	);
+
+	const clearSite = has('clear-site-data');
+	add(
+		'extended',
+		'Clear-Site-Data',
+		clearSite,
+		clearSite ? 'ok' : 'info',
+		clearSite ? 'Declared' : 'Only meaningful on logout endpoints'
+	);
+
+	const crossDomain = has('x-permitted-cross-domain-policies');
+	add(
+		'extended',
+		'X-Permitted-Cross-Domain-Policies',
+		crossDomain,
+		crossDomain === null ? 'info' : crossDomain.trim().toLowerCase() === 'none' ? 'ok' : 'warn',
+		crossDomain === null
+			? 'Legacy Flash/PDF policy — rarely needed now'
+			: crossDomain.trim().toLowerCase() === 'none'
+				? 'none'
+				: 'Policy allows cross-domain files'
+	);
+
+	const contentType = has('content-type');
+	add(
+		'extended',
+		'Content-Type',
+		contentType,
+		contentType ? 'ok' : 'warn',
+		contentType ? 'Declared' : 'Missing — browsers may sniff the response'
+	);
+
+	const server = has('server');
+	add(
+		'extended',
+		'Server',
+		server,
+		server ? 'info' : 'ok',
+		server ? 'Reveals server software' : 'Not disclosed'
+	);
+
+	const poweredBy = has('x-powered-by');
+	add(
+		'extended',
+		'X-Powered-By',
+		poweredBy,
+		poweredBy ? 'info' : 'ok',
+		poweredBy ? 'Reveals application stack' : 'Not disclosed'
+	);
 
 	return result;
 }
