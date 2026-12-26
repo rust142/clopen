@@ -53,6 +53,13 @@ export const NETWORK_GROUPS: NetworkFeatureGroup[] = [
 				description: 'Continuous reachability and latency history',
 				icon: 'lucide:activity',
 				keywords: ['latency', 'icmp', 'echo', 'uptime']
+			},
+			{
+				id: 'speed',
+				label: 'Speed test',
+				description: 'Download, upload, latency and jitter of this link',
+				icon: 'lucide:gauge',
+				keywords: ['bandwidth', 'mbps', 'throughput', 'jitter', 'cloudflare', 'ookla']
 			}
 		]
 	},

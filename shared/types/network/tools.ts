@@ -244,6 +244,46 @@ export interface WhoisReport {
 	error: string | null;
 }
 
+/** One measured phase of a speed test. */
+export interface SpeedPhase {
+	/** Megabits per second, null when nothing could be measured. */
+	mbps: number | null;
+	bytes: number;
+	ms: number;
+	error: string | null;
+}
+
+/** Live reading while a speed phase is still moving bytes. */
+export interface SpeedProgress {
+	phase: 'download' | 'upload';
+	/** Throughput of everything moved so far in this phase. */
+	mbps: number | null;
+	bytes: number;
+	ms: number;
+}
+
+export interface SpeedLatencyReport {
+	/** Median round trip of the probes, null when none answered. */
+	latencyMs: number | null;
+	/** Mean gap between consecutive probes — instability, not throughput. */
+	jitterMs: number | null;
+	/** Every probe that answered, in order. */
+	samples: number[];
+	/** Cloudflare edge that answered the trace, e.g. `CGK`. */
+	server: string | null;
+	/** Readable edge name, e.g. `Jakarta (CGK)`; null when unknown. */
+	serverName: string | null;
+	/** Country code of this machine's public address. */
+	location: string | null;
+	/** City inferred from the public address, when available. */
+	city: string | null;
+	/** ISP domain inferred from reverse DNS or Cloudflare organization metadata. */
+	isp: string | null;
+	publicIp: string | null;
+	ms: number;
+	error: string | null;
+}
+
 /** One ping attempt; the monitor builds its history out of these. */
 export interface PingReport {
 	host: string;

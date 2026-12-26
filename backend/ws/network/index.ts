@@ -4,17 +4,19 @@
  * Read-only probes against a target the user typed, run from this machine:
  * diagnostics (resolve + reach + certificate), DNS records, an HTTP check, a
  * port scan, a LAN address check, the ARP table, interface/public-IP facts, a
- * WHOIS/RDAP lookup and a single ping sample. Nothing is stored and nothing
- * here changes state, so every action is named with an idempotent verb and is
- * safe to re-send after a reconnect.
+ * WHOIS/RDAP lookup, a single ping sample and a bandwidth speed test against
+ * Cloudflare's open endpoints. Nothing is stored and nothing here changes
+ * state, so every action is named with an idempotent verb and is safe to
+ * re-send after a reconnect.
  */
 
 import { t } from 'elysia';
-import { createRouter } from '$shared/utils/ws-server';
+import { createRouter, type WSConnection } from '$shared/utils/ws-server';
+import { ws } from '$backend/utils/ws';
 import { parseNetworkTarget } from '$shared/utils/network-target';
 import { parsePortSpec } from '$shared/utils/port-spec';
 import { parseIpSpec } from '$shared/utils/ip-spec';
-import type { AutoScheme, NetworkReport } from '$shared/types/network';
+import type { AutoScheme, NetworkReport, SpeedProgress } from '$shared/types/network';
 import { checkDns, checkReach, checkTls, detectWebPort } from './check';
 import { lookupRecords, resolveAll } from './dns';
 import { checkHttp } from './http';
@@ -23,6 +25,7 @@ import { checkLanIps, detectLanSegments } from './ip';
 import { checkNeighbours } from './neighbours';
 import { checkPing } from './ping';
 import { checkPorts } from './scan';
+import { measureDownload, measureLatency, measureUpload } from './speed';
 import { checkWhois } from './whois';
 
 const DNS_TYPES = t.Union([
@@ -156,4 +159,43 @@ export const networkRouter = createRouter()
 		'network:check-ping',
 		{ data: t.Object({ target: targetField }), response: t.Any() },
 		async ({ data }) => ({ report: await checkPing(data.target), error: null })
+	)
+	.http(
+		'network:speed-latency',
+		{ response: t.Any() },
+		async () => ({ report: await measureLatency(), error: null })
+	)
+	.http(
+		'network:speed-download',
+		{ response: t.Any() },
+		async ({ conn }) => ({
+			report: await measureDownload(progressListener(conn)),
+			error: null
+		})
+	)
+	.http(
+		'network:speed-upload',
+		{ response: t.Any() },
+		async ({ conn }) => ({
+			report: await measureUpload(progressListener(conn)),
+			error: null
+		})
+	)
+	.emit(
+		'network:speed-progress',
+		t.Object({
+			phase: t.Union([t.Literal('download'), t.Literal('upload')]),
+			mbps: t.Union([t.Number(), t.Null()]),
+			bytes: t.Number(),
+			ms: t.Number()
+		})
 	);
+
+/** Live readings go to the connection that asked, not to every open window. */
+function progressListener(conn: WSConnection) {
+	const id = ws.getConnectionId(conn);
+	if (!id) return undefined;
+	return (progress: SpeedProgress) => {
+		ws.emit.connection(id, 'network:speed-progress', progress);
+	};
+}

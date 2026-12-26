@@ -17,6 +17,7 @@
 	import ArpPanel from './ArpPanel.svelte';
 	import WhoisPanel from './WhoisPanel.svelte';
 	import PingPanel from './PingPanel.svelte';
+	import SpeedtestPanel from './SpeedtestPanel.svelte';
 	import InterfacesPanel from './InterfacesPanel.svelte';
 	import { NETWORK_GROUPS } from './features';
 	import { networkStore } from '$frontend/stores/features/network.svelte';
@@ -180,6 +181,8 @@
 					<WhoisPanel />
 				{:else if networkStore.activeFeature === 'ping'}
 					<PingPanel />
+				{:else if networkStore.activeFeature === 'speed'}
+					<SpeedtestPanel />
 				{:else}
 					<InterfacesPanel />
 				{/if}

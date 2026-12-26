@@ -15,6 +15,7 @@ export type NetworkFeatureId =
 	| 'arp'
 	| 'whois'
 	| 'ping'
+	| 'speed'
 	| 'interfaces';
 
 interface NetworkState {

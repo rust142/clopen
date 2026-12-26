@@ -445,9 +445,9 @@ export function getCommandActions(): CommandAction[] {
 	actions.push({
 		id: 'network',
 		label: 'Network',
-		description: 'DNS, HTTP checks, port scan and TLS diagnostics',
+		description: 'DNS, HTTP checks, port scan, TLS diagnostics and speed test',
 		icon: 'lucide:network',
-		keywords: ['network', 'diagnostics', 'dns', 'record', 'lookup', 'dig', 'ping', 'latency', 'port', 'ports', 'scan', 'nmap', 'tcp', 'reachable', 'tls', 'certificate', 'cert', 'expiry', 'ssl', 'http', 'https', 'request', 'endpoint', 'status', 'header', 'headers', 'redirect', 'curl', 'resolve', 'timeout', 'mx', 'txt', 'ns', 'cname', 'srv', 'aaaa', 'nameserver', 'mail', 'firewall', 'connect'],
+		keywords: ['network', 'diagnostics', 'dns', 'record', 'lookup', 'dig', 'ping', 'latency', 'port', 'ports', 'scan', 'nmap', 'tcp', 'reachable', 'tls', 'certificate', 'cert', 'expiry', 'ssl', 'http', 'https', 'request', 'endpoint', 'status', 'header', 'headers', 'redirect', 'curl', 'resolve', 'timeout', 'mx', 'txt', 'ns', 'cname', 'srv', 'aaaa', 'nameserver', 'mail', 'firewall', 'connect', 'speed', 'speedtest', 'bandwidth', 'throughput', 'mbps', 'upload', 'download', 'jitter'],
 		run: () => openNetworkDialog('diagnostics')
 	});
 
