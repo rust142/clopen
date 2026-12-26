@@ -58,6 +58,13 @@ export const NETWORK_GROUPS: NetworkFeatureGroup[] = [
 				description: 'A, AAAA, CNAME, MX, NS, SRV and TXT answers',
 				icon: 'lucide:globe',
 				keywords: ['dig', 'lookup', 'resolve', 'mx', 'txt', 'ns', 'cname', 'aaaa', 'srv']
+			},
+			{
+				id: 'whois',
+				label: 'WHOIS / ASN',
+				description: 'Registration data for domains, IPs and AS numbers',
+				icon: 'lucide:id-card',
+				keywords: ['rdap', 'asn', 'domain', 'registrar', 'ip']
 			}
 		]
 	},

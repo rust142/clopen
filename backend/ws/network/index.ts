@@ -21,6 +21,7 @@ import { checkHttp } from './http';
 import { checkLanIps, detectLanSegments } from './ip';
 import { checkNeighbours } from './neighbours';
 import { checkPorts } from './scan';
+import { checkWhois } from './whois';
 
 const DNS_TYPES = t.Union([
 	t.Literal('A'),
@@ -114,4 +115,9 @@ export const networkRouter = createRouter()
 		'network:check-neighbours',
 		{ response: t.Any() },
 		async () => ({ report: await checkNeighbours(), error: null })
+	)
+	.http(
+		'network:check-whois',
+		{ data: t.Object({ query: t.String({ minLength: 1, maxLength: 512 }) }), response: t.Any() },
+		async ({ data }) => ({ report: await checkWhois(data.query), error: null })
 	);

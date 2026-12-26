@@ -15,6 +15,7 @@
 	import PortScanPanel from './PortScanPanel.svelte';
 	import IpCheckPanel from './IpCheckPanel.svelte';
 	import ArpPanel from './ArpPanel.svelte';
+	import WhoisPanel from './WhoisPanel.svelte';
 	import { NETWORK_GROUPS } from './features';
 	import { networkStore } from '$frontend/stores/features/network.svelte';
 
@@ -173,6 +174,8 @@
 					<IpCheckPanel />
 				{:else if networkStore.activeFeature === 'arp'}
 					<ArpPanel />
+				{:else if networkStore.activeFeature === 'whois'}
+					<WhoisPanel />
 				{/if}
 			</div>
 		</div>
