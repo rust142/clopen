@@ -41,7 +41,7 @@
 		<input
 			type="text"
 			class="flex-1 min-w-0 bg-transparent border-none outline-none text-xs text-slate-800 dark:text-slate-200 placeholder:text-slate-400"
-			placeholder="example.com:443, https://localhost:3000, [::1]:8080"
+			placeholder="example.com, example.com:443, https://localhost:3000"
 			bind:value={store.target}
 			autocapitalize="off"
 			autocomplete="off"
@@ -79,8 +79,8 @@
 					Resolve a host, dial a port and read its certificate.
 				</p>
 				<p class="text-[11px] text-slate-400 dark:text-slate-500 max-w-xs">
-					Without a port only DNS runs — add <code class="font-mono">:443</code> or an
-					<code class="font-mono">https://</code> URL to check the port and the certificate.
+					A bare host tries <code class="font-mono">https</code> on :443, then
+					<code class="font-mono">http</code> on :80. Name a port to check anything else.
 				</p>
 			</div>
 		{:else}
@@ -88,6 +88,13 @@
 				<span class="font-mono truncate">
 					{report.host}{report.port === null ? '' : `:${report.port}`}
 				</span>
+				{#if report.autoScheme}
+					<span
+						class="shrink-0 px-1.5 py-0.5 rounded-md bg-violet-500/10 font-mono text-[10px] text-violet-600 dark:text-violet-400"
+					>
+						auto → {report.autoScheme} :{report.port}
+					</span>
+				{/if}
 				<span class="shrink-0">·</span>
 				<span class="shrink-0">{report.totalMs} ms</span>
 				<span class="shrink-0">·</span>
@@ -240,9 +247,13 @@
 						</p>
 					{/if}
 				</section>
+			{:else if report.autoError}
+				<p class="px-1 text-[11px] text-amber-600 dark:text-amber-400 break-words">
+					{report.autoError}
+				</p>
 			{:else}
 				<p class="px-1 text-[11px] text-slate-500 dark:text-slate-400">
-					No port in the target, so the port and the certificate were not checked.
+					No reachability or certificate check ran for this target.
 				</p>
 			{/if}
 		{/if}

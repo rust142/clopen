@@ -5,7 +5,9 @@
  * `http://localhost:3000`, `[::1]:8080` — all of these are the same question
  * asked five ways, and the port is the part worth getting right: 443 is only
  * implied by `https`, and guessing it for a bare host would probe a port the
- * user never named.
+ * user never named. A bare host is therefore marked `auto`: diagnostics may
+ * try the web ports, and must say so in the report instead of pretending the
+ * host was checked on 443 alone.
  *
  * The backend validates with this and echoes the normalised host/port back, so
  * what ran is what the report shows.
@@ -30,9 +32,11 @@ export function parseNetworkTarget(raw: string): NetworkTargetParse {
 
 	let rest = input;
 	let port: number | null = null;
+	let schemeNamed = false;
 
 	const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(input);
 	if (scheme) {
+		schemeNamed = true;
 		const name = scheme[1].toLowerCase();
 		const implied = DEFAULT_PORTS[name];
 		if (implied === undefined) {
@@ -82,7 +86,10 @@ export function parseNetworkTarget(raw: string): NetworkTargetParse {
 	// A host is a name or an address, never whitespace and never another URL.
 	if (/[\s\u0000-\u001f]/.test(host)) return { ok: false, error: 'That host contains spaces' };
 
-	return { ok: true, host, port };
+	// Only a bare host is eligible for web auto-detect: a named port or scheme
+	// is an instruction and must be followed exactly.
+	const auto = !schemeNamed && port === null;
+	return { ok: true, host, port, auto };
 }
 
 function parsePort(value: string): { ok: true; port: number } | { ok: false; error: string } {

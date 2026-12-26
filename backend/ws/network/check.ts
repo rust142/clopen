@@ -14,7 +14,7 @@
 
 import { resolve4, resolve6, resolveCname } from 'node:dns/promises';
 import { connect as tlsConnect, type TLSSocket } from 'node:tls';
-import type { DnsCheck, DiagnosticStatus, ReachCheck, TlsCheck } from '$shared/types/network';
+import type { AutoScheme, DnsCheck, DiagnosticStatus, ReachCheck, TlsCheck } from '$shared/types/network';
 import { describeError, tcpConnectMs, withTimeout } from './probe';
 
 const DNS_TIMEOUT_MS = 4000;
@@ -57,6 +57,33 @@ export async function checkDns(host: string): Promise<DnsCheck> {
 			error: describeError(error)
 		};
 	}
+}
+
+/** Web ports a bare host is probed on, in preference order. */
+const WEB_PORTS = [443, 80] as const;
+
+/**
+ * Find which web port a bare host answers on: 443 first, 80 as fallback, both
+ * dialled in parallel so an unreachable host costs one timeout instead of two.
+ */
+export async function detectWebPort(
+	host: string
+): Promise<{ port: number | null; scheme: AutoScheme | null; error: string | null }> {
+	const attempts = await Promise.allSettled(WEB_PORTS.map((port) => tcpConnectMs(host, port)));
+	const index = attempts.findIndex((attempt) => attempt.status === 'fulfilled');
+	if (index !== -1) {
+		const port = WEB_PORTS[index];
+		return { port, scheme: port === 443 ? 'https' : 'http', error: null };
+	}
+	const reasons = attempts.map((attempt, i) => {
+		const reason = (attempt as PromiseRejectedResult).reason;
+		return `${WEB_PORTS[i]}: ${describeError(reason)}`;
+	});
+	return {
+		port: null,
+		scheme: null,
+		error: `No web port answered — ${reasons.join('; ')}. Name a port to check something else.`
+	};
 }
 
 export async function checkReach(host: string, port: number): Promise<ReachCheck> {

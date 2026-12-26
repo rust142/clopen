@@ -16,7 +16,15 @@ export interface NetworkTarget {
 	host: string;
 	/** Null when the input named no port and no scheme implied one. */
 	port: number | null;
+	/**
+	 * True when the input named neither a scheme nor a port — the caller may
+	 * auto-detect a web port instead of stopping at DNS.
+	 */
+	auto: boolean;
 }
+
+/** Which web protocol auto-detect landed on. */
+export type AutoScheme = 'https' | 'http';
 
 export interface DnsCheck {
 	status: DiagnosticStatus;
@@ -59,11 +67,19 @@ export interface NetworkReport {
 	/** Exactly what the user typed, so a shared screenshot reads back. */
 	target: string;
 	host: string;
+	/** Null when nothing was dialled. */
 	port: number | null;
+	/**
+	 * Set only when the target was a bare host and auto-detect picked the web
+	 * port, so the report says "auto → https :443" instead of hiding the guess.
+	 */
+	autoScheme: AutoScheme | null;
+	/** Why auto-detect found no web port: 443 and 80 both refused or timed out. */
+	autoError: string | null;
 	ranAt: string;
 	totalMs: number;
 	dns: DnsCheck;
-	/** Null when the target named no port — there is nothing to dial. */
+	/** Null when no port was dialled (bare host with no web port answering). */
 	reach: ReachCheck | null;
 	tls: TlsCheck | null;
 }

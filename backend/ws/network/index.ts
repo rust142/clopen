@@ -14,8 +14,8 @@ import { createRouter } from '$shared/utils/ws-server';
 import { parseNetworkTarget } from '$shared/utils/network-target';
 import { parsePortSpec } from '$shared/utils/port-spec';
 import { parseIpSpec } from '$shared/utils/ip-spec';
-import type { NetworkReport } from '$shared/types/network';
-import { checkDns, checkReach, checkTls } from './check';
+import type { AutoScheme, NetworkReport } from '$shared/types/network';
+import { checkDns, checkReach, checkTls, detectWebPort } from './check';
 import { lookupRecords } from './dns';
 import { checkHttp } from './http';
 import { checkInterfaces } from './interfaces';
@@ -46,18 +46,33 @@ export const networkRouter = createRouter()
 			if (!parsed.ok) return { report: null, error: parsed.error };
 
 			const started = performance.now();
+			const dns = await checkDns(parsed.host);
+
+			// A bare host has no port to follow, so try the web ports and record
+			// which one answered — the report must never hide which port ran.
+			let port = parsed.port;
+			let autoScheme: AutoScheme | null = null;
+			let autoError: string | null = null;
+			if (parsed.auto) {
+				const detected = await detectWebPort(parsed.host);
+				port = detected.port;
+				autoScheme = detected.scheme;
+				autoError = detected.error;
+			}
+
 			// Reach and the handshake are independent dials, so they share the wall
 			// clock rather than queueing behind each other.
-			const dns = await checkDns(parsed.host);
 			const [reach, tls] = await Promise.all([
-				parsed.port === null ? null : checkReach(parsed.host, parsed.port),
-				parsed.port === null ? null : checkTls(parsed.host, parsed.port)
+				port === null ? null : checkReach(parsed.host, port),
+				port === null ? null : checkTls(parsed.host, port)
 			]);
 
 			const report: NetworkReport = {
 				target: data.target.trim(),
 				host: parsed.host,
-				port: parsed.port,
+				port,
+				autoScheme,
+				autoError,
 				ranAt: new Date().toISOString(),
 				totalMs: Math.round(performance.now() - started),
 				dns,
