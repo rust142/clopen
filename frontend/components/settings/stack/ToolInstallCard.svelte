@@ -7,7 +7,7 @@
 	import { getToolIcon } from '$shared/constants/tool-icons';
 	import type { TerminalViewerHandle } from '@myrialabs/ptykit/client';
 
-	type ToolId = 'git' | 'claude' | 'opencode' | 'copilot' | 'codex' | 'qwen' | 'pi' | 'cline' | 'grok-build' | 'chrome';
+	type ToolId = 'git' | 'claude' | 'opencode' | 'copilot' | 'codex' | 'qwen' | 'pi' | 'cline' | 'grok-build' | 'chrome' | 'mobile-java' | 'mobile-android-cli' | 'mobile-android-sdk' | 'mobile-fvm' | 'mobile-flutter-version';
 	type SessionStatus = 'running' | 'success' | 'failed' | 'cancelled';
 
 	interface ManualInstruction {
@@ -56,9 +56,11 @@
 		tool: ToolId;
 		title: string;
 		description: string;
+		installAllowed?: boolean;
+		acceptLicenses?: boolean;
 	}
 
-	const { tool, title, description }: Props = $props();
+	const { tool, title, description, installAllowed = true, acceptLicenses = false }: Props = $props();
 
 	// Brand icon for this tool, resolved from the shared SSOT (engine icons reuse
 	// the ENGINES registry; Git/Chrome come from tool-icons.ts).
@@ -69,7 +71,7 @@
 	// updatable — hide the update-check affordance for them. Only host tools
 	// (git, chrome) self-update.
 	const PINNED_ENGINE_TOOLS = new Set<ToolId>(['claude', 'opencode', 'copilot', 'codex', 'qwen', 'pi', 'cline', 'grok-build']);
-	const isPinnedEngine = $derived(PINNED_ENGINE_TOOLS.has(tool));
+	const skipUpdateCheck = $derived(PINNED_ENGINE_TOOLS.has(tool) || tool.startsWith('mobile-'));
 
 	let status = $state<ToolStatusDTO | null>(null);
 	let recipe = $state<RecipeDTO | null>(null);
@@ -231,6 +233,7 @@
 	});
 
 	function requestInstall() {
+		if (!installAllowed) return;
 		errorMessage = null;
 		confirmInstallOpen = true;
 	}
@@ -262,7 +265,7 @@
 	}
 
 	async function doInstall() {
-		if (!recipe?.autoInstallable) return;
+		if (!recipe?.autoInstallable || !installAllowed) return;
 		expanded = true;
 		errorMessage = null;
 		exitCode = null;
@@ -271,7 +274,7 @@
 		viewer?.clear();
 		await tick();
 		try {
-			const res = await ws.http('stack:install-start', { tool });
+			const res = await ws.http('stack:install-start', { tool, acceptLicenses });
 			sessionId = res.sessionId;
 		} catch (err: unknown) {
 			errorMessage = err instanceof Error ? err.message : 'Failed to start install';
@@ -462,7 +465,7 @@
 							Update{status.requiredVersion ? ` → ${status.requiredVersion}` : ''}
 						</button>
 					{/if}
-					{#if recipe?.autoInstallable && !isPinnedEngine}
+				{#if recipe?.autoInstallable && !skipUpdateCheck}
 						{#if updateCheckState === 'idle'}
 							<button
 								type="button"
@@ -525,8 +528,9 @@
 				{:else if recipe?.autoInstallable}
 					<button
 						type="button"
-						class="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg border border-transparent bg-violet-600 text-white hover:bg-violet-700 transition-colors"
+						class="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg border border-transparent bg-violet-600 text-white hover:bg-violet-700 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
 						onclick={requestInstall}
+						disabled={!installAllowed}
 					>
 						<Icon name="lucide:download" class="w-4 h-4" />
 						Install

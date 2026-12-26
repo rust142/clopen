@@ -1,0 +1,1100 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import Icon from '$frontend/components/common/display/Icon.svelte';
+	import PathBrowser from '$frontend/components/common/form/PathBrowser.svelte';
+	import Modal from '$frontend/components/common/overlay/Modal.svelte';
+	import ToolInstallCard from '$frontend/components/settings/stack/ToolInstallCard.svelte';
+	import ws from '$frontend/utils/ws';
+	import { projectState } from '$frontend/stores/core/projects.svelte';
+	import { mobileDevState } from '$frontend/stores/features/mobile-dev.svelte';
+	import { cleanTerminalOutput, processAnsiCodes } from '$frontend/utils/terminal-formatter';
+import type { MobileDevEnvironmentStatus, MobileDevInspection, MobileFlutterCommandAction, MobileFlutterProjectScan, MobileFlutterRunStatus, MobileFvmState } from '$shared/types/mobile-dev';
+	import { matchesFlutterVersionConstraint, recommendFlutterVersions } from '$shared/utils/flutter-version-constraint';
+
+	interface Props {
+		isOpen: boolean;
+		onClose: () => void;
+	}
+
+	let { isOpen = $bindable(), onClose }: Props = $props();
+	let activeTab = $state<'run' | 'flutter' | 'android'>('run');
+	let inspection = $state<MobileDevInspection | null>(null);
+	let fvmState = $state<MobileFvmState | null>(null);
+	let environmentStatus = $state<MobileDevEnvironmentStatus | null>(null);
+	let projectScan = $state<MobileFlutterProjectScan | null>(null);
+	let selectedProjectId = $state('');
+	let projectScanPath = $state('');
+	let selectedAvd = $state('');
+	let emulatorStatus = $state({ running: false, ready: false });
+	let flutterRunSessionId = $state<string | null>(null);
+	let flutterRunAction = $state<MobileFlutterCommandAction | null>(null);
+	let flutterRunStatus = $state<MobileFlutterRunStatus | null>(null);
+	let flutterRunCommand = $state('');
+	let flutterRunOutput = $state<string[]>([]);
+	let flutterRunError = $state('');
+	let flutterRunCursor = $state(0);
+	let isLoading = $state(false);
+	let isLoadingFvm = $state(false);
+	let isScanningProject = $state(false);
+	let isLoadingEnvironment = $state(false);
+	let isAddingEnvironment = $state(false);
+	let environmentWasAdded = $state(false);
+	let isLaunching = $state(false);
+	let isStoppingEmulator = $state(false);
+	let isStartingFlutterRun = $state(false);
+	let isSendingFlutterRunInput = $state(false);
+	let error = $state('');
+	let notice = $state('');
+	let projectScanError = $state('');
+	let environmentError = $state('');
+	let androidLicensesAccepted = $state(false);
+	let installRoot = $state<string | null>(null);
+	let pathPickerOpen = $state(false);
+	let projectPathPickerOpen = $state(false);
+	let flutterVersionToInstall = $state('stable');
+	let selectedGlobalVersion = $state('');
+	let isSwitchingFvmVersion = $state(false);
+	let fvmError = $state('');
+	let fvmInstallSessionId = $state<string | null>(null);
+	let fvmInstallStatus = $state<'idle' | 'running' | 'success' | 'failed' | 'cancelled'>('idle');
+	let fvmInstallLines = $state<string[]>([]);
+	let request = 0;
+	let projectScanRequest = 0;
+	let emulatorStatusRequest = 0;
+	let launchRequest = 0;
+	let flutterRunPollRequest = 0;
+	const emulatorReadyTimeoutMs = 120_000;
+	const emulatorPollIntervalMs = 2_000;
+	const scannableProjects = $derived(projectState.projects.filter((project) => project.kind !== 'home' && !project.missing));
+	const selectedProjectPath = $derived(
+		(projectState.currentProject?.id === selectedProjectId ? projectState.currentProject.path : null) ??
+		projectState.projects.find((project) => project.id === selectedProjectId)?.path ??
+		projectState.currentProject?.path ??
+		''
+	);
+	const recommendedFlutterReleases = $derived.by(() => {
+		if (!projectScan?.isFlutterProject || !fvmState) return [];
+		return recommendFlutterVersions(fvmState.availableVersions, projectScan.flutterConstraint);
+	});
+	const projectConstraintSupported = $derived(
+		!projectScan?.flutterConstraint || matchesFlutterVersionConstraint('0.0.0', projectScan.flutterConstraint) !== null
+	);
+	const canRunFlutterProject = $derived(Boolean(
+		projectScan?.isFlutterProject && selectedAvd && emulatorStatus.ready && (fvmState?.installed || inspection?.flutter.installed)
+	));
+	const canRunFlutterTools = $derived(Boolean(
+		projectScan?.isFlutterProject && (fvmState?.installed || inspection?.flutter.installed)
+	));
+	const canInstallAndroidSdk = $derived(Boolean(androidLicensesAccepted && inspection?.androidCli.installed));
+	const needsInstallRoot = $derived(Boolean(inspection && fvmState && (!fvmState.installed || !inspection.java.installed || !inspection.androidCli.installed)));
+	const androidSdkReady = $derived(
+		Boolean(
+			inspection?.androidSdk.installed &&
+			inspection.adb.installed &&
+			inspection.emulator.installed &&
+			inspection.androidCli.installed &&
+			inspection.androidSdk.platforms.some((name) => name === 'android-37' || name.startsWith('android-37.')) &&
+			inspection.androidSdk.buildTools.includes('36.0.0')
+		)
+	);
+
+	async function refresh(): Promise<void> {
+		const currentRequest = ++request;
+		isLoading = true;
+		error = '';
+		notice = '';
+		try {
+			const result = await ws.http('mobile-dev:inspect', {});
+			if (currentRequest !== request) return;
+			inspection = result;
+			installRoot = result.installRoot;
+			mobileDevState.emulatorRunning = result.devices.some((device) => device.emulator && device.status === 'device');
+			if (!result.emulator.avds.includes(selectedAvd)) selectedAvd = result.emulator.avds[0] ?? '';
+			void refreshEmulatorStatus(selectedAvd);
+		} catch (cause) {
+			if (currentRequest === request) error = cause instanceof Error ? cause.message : String(cause);
+		} finally {
+			if (currentRequest === request) isLoading = false;
+		}
+	}
+
+	async function refreshEmulatorStatus(avdName = selectedAvd): Promise<void> {
+		const currentRequest = ++emulatorStatusRequest;
+		if (!avdName) {
+			emulatorStatus = { running: false, ready: false };
+			return;
+		}
+		try {
+			const status = await ws.http('mobile-dev:emulator-status', { avdName });
+			if (currentRequest === emulatorStatusRequest && avdName === selectedAvd) {
+				emulatorStatus = status;
+				if (status.running) mobileDevState.emulatorRunning = true;
+				else void refreshAnyEmulatorStatus();
+			}
+		} catch {
+			if (currentRequest === emulatorStatusRequest) emulatorStatus = { running: false, ready: false };
+		}
+	}
+
+	async function refreshAnyEmulatorStatus(): Promise<void> {
+		try {
+			const status = await ws.http('mobile-dev:emulator-running', {});
+			mobileDevState.emulatorRunning = status.running;
+		} catch {
+			// Keep the last known activity state if the mobile probe is unavailable.
+		}
+	}
+
+	async function refreshFvm(): Promise<void> {
+		isLoadingFvm = true;
+		fvmError = '';
+		try {
+			const result = await ws.http('mobile-dev:fvm-state', {});
+			fvmState = result;
+			if (!result.versions.some((version) => version.name === selectedGlobalVersion)) {
+				selectedGlobalVersion = result.globalVersion && result.versions.some((version) => version.name === result.globalVersion)
+					? result.globalVersion
+					: result.versions[0]?.name ?? '';
+			}
+		} catch (cause) {
+			fvmError = cause instanceof Error ? cause.message : String(cause);
+		} finally {
+			isLoadingFvm = false;
+		}
+	}
+
+	async function refreshEnvironment(): Promise<void> {
+		isLoadingEnvironment = true;
+		environmentError = '';
+		environmentWasAdded = false;
+		try {
+			environmentStatus = await ws.http('mobile-dev:environment-status', {});
+		} catch (cause) {
+			environmentError = cause instanceof Error ? cause.message : String(cause);
+		} finally {
+			isLoadingEnvironment = false;
+		}
+	}
+
+	async function addEnvironmentToPath(): Promise<void> {
+		if (isAddingEnvironment || environmentStatus?.configured || !environmentStatus?.canConfigure) return;
+		isAddingEnvironment = true;
+		environmentError = '';
+		try {
+			environmentStatus = await ws.http('mobile-dev:add-to-path', {});
+			environmentWasAdded = environmentStatus.configured;
+		} catch (cause) {
+			environmentError = cause instanceof Error ? cause.message : String(cause);
+		} finally {
+			isAddingEnvironment = false;
+		}
+	}
+
+	async function scanProject(projectId = selectedProjectId, path = projectScanPath): Promise<void> {
+		if (!projectId && !path) {
+			projectScan = null;
+			projectScanError = '';
+			return;
+		}
+		const currentRequest = ++projectScanRequest;
+		isScanningProject = true;
+		projectScanError = '';
+		try {
+			const result = path
+				? await ws.http('mobile-dev:scan-project', { path })
+				: await ws.http('mobile-dev:scan-project', { projectId });
+			if (currentRequest === projectScanRequest) projectScan = result;
+		} catch (cause) {
+			if (currentRequest === projectScanRequest) {
+				projectScan = null;
+				projectScanError = cause instanceof Error ? cause.message : String(cause);
+			}
+		} finally {
+			if (currentRequest === projectScanRequest) isScanningProject = false;
+		}
+	}
+
+	async function startFlutterProject(): Promise<void> {
+		if (!projectScan?.isFlutterProject || !selectedAvd || !canRunFlutterProject || isStartingFlutterRun) return;
+		isStartingFlutterRun = true;
+		flutterRunError = '';
+		flutterRunOutput = [];
+		flutterRunCursor = 0;
+		flutterRunStatus = null;
+		flutterRunSessionId = null;
+		flutterRunAction = 'run';
+		try {
+			const target = projectScan.projectId
+				? { projectId: projectScan.projectId, avdName: selectedAvd }
+				: { path: projectScanPath, avdName: selectedAvd };
+			const result = await ws.http('mobile-dev:run-start', target);
+			flutterRunSessionId = result.sessionId;
+			flutterRunAction = 'run';
+			flutterRunCommand = result.command;
+			flutterRunStatus = 'running';
+			void pollFlutterRun(result.sessionId);
+		} catch (cause) {
+			flutterRunAction = 'run';
+			flutterRunStatus = 'failed';
+			flutterRunError = cause instanceof Error ? cause.message : String(cause);
+		} finally {
+			isStartingFlutterRun = false;
+		}
+	}
+
+	async function pollFlutterRun(sessionId: string, after = 0): Promise<void> {
+		const pollRequest = ++flutterRunPollRequest;
+		let cursor = after;
+		while (sessionId === flutterRunSessionId && pollRequest === flutterRunPollRequest) {
+			try {
+				const snapshot = await ws.http('mobile-dev:run-status', { sessionId, after: cursor });
+				if (sessionId !== flutterRunSessionId || pollRequest !== flutterRunPollRequest) return;
+				if (snapshot.output.length > 0) {
+					flutterRunOutput = [...flutterRunOutput, ...snapshot.output.map((chunk) => chunk.data)].slice(-300);
+				}
+				cursor = snapshot.nextSequence;
+				flutterRunCursor = cursor;
+				flutterRunStatus = snapshot.status;
+				flutterRunAction = snapshot.action;
+				if (snapshot.status === 'exited' || snapshot.status === 'failed') return;
+			} catch (cause) {
+				flutterRunStatus = 'failed';
+				flutterRunError = cause instanceof Error ? cause.message : String(cause);
+				return;
+			}
+			await new Promise<void>((resolve) => window.setTimeout(resolve, 500));
+		}
+	}
+
+	async function refreshCurrentFlutterRun(): Promise<void> {
+		try {
+			const snapshot = await ws.http('mobile-dev:run-current', {});
+			if (!snapshot) return;
+			flutterRunSessionId = snapshot.sessionId;
+			flutterRunAction = snapshot.action;
+			flutterRunStatus = snapshot.status;
+			flutterRunCommand = snapshot.command;
+			flutterRunOutput = snapshot.output.map((chunk) => chunk.data).slice(-300);
+			flutterRunCursor = snapshot.nextSequence;
+			if (snapshot.status === 'running' || snapshot.status === 'stopping') {
+				void pollFlutterRun(snapshot.sessionId, snapshot.nextSequence);
+			}
+		} catch {
+			// A missing run session is normal when Mobile Dev opens for the first time.
+		}
+	}
+
+	async function startFlutterTool(action: Exclude<MobileFlutterCommandAction, 'run'>): Promise<void> {
+		if (!projectScan?.isFlutterProject || !canRunFlutterTools || isStartingFlutterRun) return;
+		isStartingFlutterRun = true;
+		flutterRunError = '';
+		flutterRunOutput = [];
+		flutterRunCursor = 0;
+		flutterRunStatus = null;
+		flutterRunSessionId = null;
+		flutterRunAction = action;
+		try {
+			const target = projectScan.projectId ? { projectId: projectScan.projectId, action } : { path: projectScanPath, action };
+			const result = await ws.http('mobile-dev:flutter-tool-start', target);
+			flutterRunSessionId = result.sessionId;
+			flutterRunAction = action;
+			flutterRunCommand = result.command;
+			flutterRunStatus = 'running';
+			void pollFlutterRun(result.sessionId);
+		} catch (cause) {
+			flutterRunAction = action;
+			flutterRunStatus = 'failed';
+			flutterRunError = cause instanceof Error ? cause.message : String(cause);
+		} finally {
+			isStartingFlutterRun = false;
+		}
+	}
+
+	async function sendFlutterRunInput(input: 'hot-reload' | 'hot-restart' | 'license-accept' | 'license-reject'): Promise<void> {
+		if (!flutterRunSessionId || flutterRunStatus !== 'running' || isSendingFlutterRunInput) return;
+		isSendingFlutterRunInput = true;
+		flutterRunError = '';
+		try {
+			const result = await ws.http('mobile-dev:run-input', { sessionId: flutterRunSessionId, input });
+			if (!result.sent) throw new Error('Flutter run session is no longer active.');
+		} catch (cause) {
+			flutterRunError = cause instanceof Error ? cause.message : String(cause);
+		} finally {
+			isSendingFlutterRunInput = false;
+		}
+	}
+
+	async function stopFlutterProject(): Promise<void> {
+		if (!flutterRunSessionId || !['running', 'stopping'].includes(flutterRunStatus ?? '')) return;
+		flutterRunError = '';
+		try {
+			const result = await ws.http('mobile-dev:run-stop', { sessionId: flutterRunSessionId });
+			if (result.stopping) flutterRunStatus = 'stopping';
+		} catch (cause) {
+			flutterRunError = cause instanceof Error ? cause.message : String(cause);
+		}
+	}
+
+	async function chooseInstallRoot(path: string): Promise<void> {
+		pathPickerOpen = false;
+		error = '';
+		try {
+			const result = await ws.http('mobile-dev:set-install-root', { path });
+			installRoot = result.installRoot;
+			notice = `Install path: ${result.installRoot}`;
+			await refresh();
+			await refreshFvm();
+			await refreshEnvironment();
+		} catch (cause) {
+			error = cause instanceof Error ? cause.message : String(cause);
+		}
+	}
+
+	async function installFlutterVersion(): Promise<void> {
+		const version = flutterVersionToInstall.trim();
+		if (!version || !fvmState?.installed || fvmInstallStatus === 'running') return;
+		fvmError = '';
+		fvmInstallLines = [];
+		fvmInstallStatus = 'running';
+		fvmInstallSessionId = null;
+		try {
+			const result = await ws.http('stack:install-start', {
+				tool: 'mobile-flutter-version',
+				flutterVersion: version
+			});
+			fvmInstallSessionId = result.sessionId;
+		} catch (cause) {
+			fvmInstallStatus = 'failed';
+			fvmError = cause instanceof Error ? cause.message : String(cause);
+		}
+	}
+
+	async function cancelFlutterVersionInstall(): Promise<void> {
+		if (!fvmInstallSessionId) return;
+		try {
+			await ws.http('stack:install-cancel', { sessionId: fvmInstallSessionId });
+		} catch {
+			// The finish event reports the final state.
+		}
+	}
+
+	async function switchGlobalFlutterVersion(): Promise<void> {
+		if (!selectedGlobalVersion || isSwitchingFvmVersion) return;
+		isSwitchingFvmVersion = true;
+		fvmError = '';
+		try {
+			await ws.http('mobile-dev:fvm-global', { version: selectedGlobalVersion });
+			await refreshFvm();
+		} catch (cause) {
+			fvmError = cause instanceof Error ? cause.message : String(cause);
+		} finally {
+			isSwitchingFvmVersion = false;
+		}
+	}
+
+	async function useRecommendedFlutterVersion(version: string): Promise<void> {
+		if (!fvmState?.installed || fvmInstallStatus === 'running') return;
+		if (fvmState.versions.some((entry) => entry.name === version)) {
+			selectedGlobalVersion = version;
+			await switchGlobalFlutterVersion();
+			return;
+		}
+		flutterVersionToInstall = version;
+		await installFlutterVersion();
+	}
+
+	async function launch(): Promise<void> {
+		if (!selectedAvd || isLaunching) return;
+		const avdName = selectedAvd;
+		const currentLaunch = ++launchRequest;
+		isLaunching = true;
+		error = '';
+		notice = '';
+		try {
+			await ws.http('mobile-dev:launch', { avdName });
+			notice = `Starting ${avdName}…`;
+			const deadline = Date.now() + emulatorReadyTimeoutMs;
+			let ready = false;
+			while (isOpen && currentLaunch === launchRequest && Date.now() < deadline) {
+				const status = await ws.http('mobile-dev:emulator-status', { avdName });
+				if (currentLaunch !== launchRequest) return;
+				emulatorStatus = status;
+				if (status.running) mobileDevState.emulatorRunning = true;
+				if (status.ready) {
+					ready = true;
+					break;
+				}
+				await new Promise<void>((resolve) => window.setTimeout(resolve, emulatorPollIntervalMs));
+			}
+			if (!isOpen || currentLaunch !== launchRequest) return;
+			if (ready) {
+				void refresh();
+				const readyNotice = `${avdName} is ready`;
+				notice = readyNotice;
+				window.setTimeout(() => {
+					if (notice === readyNotice) notice = '';
+				}, 4_000);
+			} else {
+				notice = '';
+				error = `${avdName} did not become ready. Check the emulator window.`;
+			}
+		} catch (cause) {
+			error = cause instanceof Error ? cause.message : String(cause);
+		} finally {
+			isLaunching = false;
+		}
+	}
+
+	async function stopEmulator(): Promise<void> {
+		if (!selectedAvd || !emulatorStatus.running || isStoppingEmulator) return;
+		const avdName = selectedAvd;
+		launchRequest += 1;
+		isStoppingEmulator = true;
+		error = '';
+		notice = `Stopping ${avdName}…`;
+		try {
+			await ws.http('mobile-dev:emulator-stop', { avdName });
+			const deadline = Date.now() + 15_000;
+			let running = true;
+			while (isOpen && Date.now() < deadline) {
+				const status = await ws.http('mobile-dev:emulator-status', { avdName });
+				emulatorStatus = status;
+				if (!status.running) {
+					running = false;
+					await refreshAnyEmulatorStatus();
+					break;
+				}
+				await new Promise<void>((resolve) => window.setTimeout(resolve, 500));
+			}
+			if (!isOpen) return;
+			if (running) {
+				notice = '';
+				error = `${avdName} did not stop. Check the emulator window.`;
+			} else {
+				const stoppedNotice = `${avdName} stopped`;
+				notice = stoppedNotice;
+				window.setTimeout(() => {
+					if (notice === stoppedNotice) notice = '';
+				}, 4_000);
+			}
+		} catch (cause) {
+			error = cause instanceof Error ? cause.message : String(cause);
+			notice = '';
+			void refreshAnyEmulatorStatus();
+		} finally {
+			isStoppingEmulator = false;
+		}
+	}
+
+	onMount(() => {
+		const cleanups = [
+			ws.on('stack:install-started', (event) => {
+				if (event.tool !== 'mobile-flutter-version') return;
+				fvmInstallSessionId = event.sessionId;
+				fvmInstallStatus = 'running';
+				fvmInstallLines = [];
+			}),
+			ws.on('stack:install-stream', (event) => {
+				if (event.tool !== 'mobile-flutter-version' || event.sessionId !== fvmInstallSessionId) return;
+				fvmInstallLines = [...fvmInstallLines.slice(-119), event.line];
+			}),
+			ws.on('stack:install-finished', (event) => {
+				if (event.tool === 'mobile-flutter-version' && event.sessionId === fvmInstallSessionId) {
+					fvmInstallStatus = event.status;
+					if (event.status === 'success') {
+						selectedGlobalVersion = flutterVersionToInstall.trim();
+						void refreshFvm();
+					}
+				}
+				if (event.status === 'success' && (event.tool === 'mobile-android-cli' || event.tool === 'mobile-android-sdk' || event.tool === 'mobile-java' || event.tool === 'mobile-fvm')) {
+					void refresh();
+					void refreshFvm();
+					void refreshEnvironment();
+				}
+			})
+		];
+		return () => cleanups.forEach((cleanup) => cleanup());
+	});
+</script>
+
+<Modal
+	bind:isOpen
+	{onClose}
+	onOpened={() => {
+		void refresh();
+		void refreshFvm();
+		void refreshEnvironment();
+		void refreshCurrentFlutterRun();
+		const activeProject = projectState.currentProject;
+		activeTab = 'run';
+		projectScanPath = '';
+		selectedProjectId = activeProject?.kind !== 'home' && activeProject && !activeProject.missing
+			? activeProject.id
+			: scannableProjects[0]?.id ?? '';
+		void scanProject(selectedProjectId);
+	}}
+	bare
+	mobileFullscreen
+	ariaLabelledBy="mobile-dev-title"
+	className="flex flex-col w-full max-w-2xl h-[82dvh] max-h-[820px] bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-[0_25px_50px_-12px_rgba(0,0,0,0.25)] dark:shadow-[0_25px_50px_-12px_rgba(0,0,0,0.5)]"
+>
+	{#snippet children()}
+		<header class="flex items-center justify-between gap-3 px-4 py-3 shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+			<div class="flex items-center gap-2.5 min-w-0">
+				<Icon name="lucide:smartphone" class="w-4 h-4 shrink-0 text-violet-600 dark:text-violet-400" />
+				<div class="min-w-0">
+					<h2 id="mobile-dev-title" class="text-sm font-bold text-slate-900 dark:text-slate-100">Mobile Dev</h2>
+					<p class="text-xs text-slate-500 dark:text-slate-400">Flutter · Android Emulator</p>
+				</div>
+			</div>
+			<div class="flex items-center gap-1">
+				<button
+					type="button"
+					class="flex items-center justify-center w-9 h-9 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+					onclick={() => {
+						void refresh();
+						void refreshEnvironment();
+					}}
+					disabled={isLoading}
+					title="Refresh SDK status"
+					aria-label="Refresh SDK status"
+				>
+					<Icon name="lucide:refresh-cw" class={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
+				</button>
+				<button
+					type="button"
+					class="flex items-center justify-center w-9 h-9 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+					onclick={onClose}
+					title="Close"
+					aria-label="Close"
+				>
+					<Icon name="lucide:x" class="w-5 h-5" />
+				</button>
+			</div>
+		</header>
+		<nav class="flex items-center gap-1 px-4 sm:px-6 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0" aria-label="Mobile Dev sections">
+			<button
+				type="button"
+				class={activeTab === 'run'
+					? 'px-3 py-2.5 border-b-2 border-violet-600 text-sm font-medium text-violet-700 dark:text-violet-300'
+					: 'px-3 py-2.5 border-b-2 border-transparent text-sm font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}
+				aria-pressed={activeTab === 'run'}
+				onclick={() => (activeTab = 'run')}
+			>
+				Run
+			</button>
+			<button
+				type="button"
+			class={activeTab === 'flutter'
+					? 'px-3 py-2.5 border-b-2 border-violet-600 text-sm font-medium text-violet-700 dark:text-violet-300'
+					: 'px-3 py-2.5 border-b-2 border-transparent text-sm font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}
+			aria-pressed={activeTab === 'flutter'}
+			onclick={() => (activeTab = 'flutter')}
+			>
+			Flutter
+		</button>
+		<button
+			type="button"
+			class={activeTab === 'android'
+				? 'px-3 py-2.5 border-b-2 border-violet-600 text-sm font-medium text-violet-700 dark:text-violet-300'
+				: 'px-3 py-2.5 border-b-2 border-transparent text-sm font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}
+			aria-pressed={activeTab === 'android'}
+			onclick={() => (activeTab = 'android')}
+		>
+			Android
+			</button>
+		</nav>
+
+		<div class="flex-1 min-h-0 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5 space-y-6">
+			{#if error}
+				<p class="rounded-lg border border-rose-200 dark:border-rose-900/70 bg-rose-50 dark:bg-rose-950/40 px-3 py-2.5 text-sm text-rose-700 dark:text-rose-300" role="alert">
+					{error}
+				</p>
+			{:else if notice}
+				<p class="rounded-lg border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2.5 text-sm text-emerald-700 dark:text-emerald-300" role="status">
+					{notice}
+				</p>
+			{/if}
+
+			<section aria-labelledby="mobile-dev-emulator-heading" hidden={activeTab !== 'run'}>
+				<div class="flex items-center justify-between gap-3 mb-3">
+					<h3 id="mobile-dev-emulator-heading" class="text-sm font-semibold text-slate-900 dark:text-slate-100">Android Emulator</h3>
+					{#if inspection}
+						<span class="text-xs text-slate-500 dark:text-slate-400">{inspection.emulator.avds.length} AVD{inspection.emulator.avds.length === 1 ? '' : 's'} available</span>
+					{/if}
+				</div>
+				<div class="flex flex-col sm:flex-row gap-2">
+					<label class="sr-only" for="mobile-dev-avd">Select AVD</label>
+					<select
+						id="mobile-dev-avd"
+						class="min-w-0 flex-1 h-10 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-800 dark:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 disabled:opacity-60"
+						bind:value={selectedAvd}
+						disabled={!inspection || inspection.emulator.avds.length === 0 || isLoading || isLaunching || isStoppingEmulator}
+						onchange={(event) => void refreshEmulatorStatus(event.currentTarget.value)}
+					>
+						{#if !inspection || inspection.emulator.avds.length === 0}
+							<option value="">No AVDs found</option>
+						{:else}
+							{#each inspection.emulator.avds as avd (avd)}
+								<option value={avd}>{avd}</option>
+							{/each}
+						{/if}
+					</select>
+					{#if isLaunching || isStoppingEmulator || emulatorStatus.running}
+						<button
+							type="button"
+							class="inline-flex items-center justify-center gap-2 h-10 px-3 rounded-lg border border-rose-300 dark:border-rose-900/70 bg-white dark:bg-slate-900 text-sm font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+							onclick={() => void stopEmulator()}
+							disabled={!emulatorStatus.running || isStoppingEmulator || isLoading}
+						>
+							{#if isStoppingEmulator || (isLaunching && !emulatorStatus.running)}<Icon name="lucide:loader-circle" class="w-4 h-4 animate-spin" />{:else}<Icon name="lucide:square" class="w-4 h-4" />{/if}
+							{isStoppingEmulator ? 'Stopping…' : 'Stop Emulator'}
+						</button>
+					{:else}
+						<button
+							type="button"
+							class="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-violet-600 text-white text-sm font-medium hover:bg-violet-700 active:bg-violet-800 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-950"
+							onclick={() => void launch()}
+							disabled={!selectedAvd || isLoading || !inspection?.emulator.installed}
+						>
+							<Icon name="lucide:play" class="w-4 h-4" />
+							Launch Emulator
+						</button>
+					{/if}
+				</div>
+				{#if inspection && inspection.emulator.avds.length === 0}
+					<p class="mt-2 text-xs leading-5 text-slate-500 dark:text-slate-400">
+						No virtual devices found. Create one in Android Studio → Device Manager.
+					</p>
+				{/if}
+				{#if inspection?.devices.length}
+					<ul class="mt-3 divide-y divide-slate-200 dark:divide-slate-800 border-y border-slate-200 dark:border-slate-800">
+						{#each inspection.devices as device (device.serial)}
+							<li class="flex items-center justify-between gap-3 py-2 text-xs">
+								<span class="min-w-0 truncate text-slate-700 dark:text-slate-300" title={device.model ?? device.serial}>
+									{device.model ?? device.serial}
+									{#if device.emulator}<span class="text-slate-400 dark:text-slate-500"> · emulator</span>{/if}
+								</span>
+								<span class={device.status === 'device' ? 'shrink-0 text-emerald-600 dark:text-emerald-400' : 'shrink-0 text-amber-600 dark:text-amber-400'}>{device.status}</span>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+			</section>
+
+			<section aria-labelledby={activeTab === 'android' ? 'mobile-dev-sdk-heading' : 'mobile-dev-project-heading'}>
+				<div class="mb-3" hidden={activeTab !== 'android'}>
+					<h3 id="mobile-dev-sdk-heading" class="text-sm font-semibold text-slate-900 dark:text-slate-100">Android toolchain</h3>
+					<p class="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">Install missing tools when needed. Android SDK keeps its current location.</p>
+				</div>
+				{#if inspection}
+					<div class="mb-3 border-y border-slate-200 dark:border-slate-800 py-3 space-y-2 text-xs" hidden={activeTab !== 'android'}>
+						<div class="flex items-center justify-between gap-3">
+							<span class="font-medium text-slate-800 dark:text-slate-200">Android SDK</span>
+							<span class={androidSdkReady ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}>{androidSdkReady ? 'Ready' : 'Missing components'}</span>
+						</div>
+						<p class="truncate font-mono text-[11px] text-slate-500 dark:text-slate-400" title={inspection.androidSdk.path ?? ''}>{inspection.androidSdk.path ?? 'SDK not found'}</p>
+						<p class="text-slate-500 dark:text-slate-400">Platforms: {inspection.androidSdk.platforms.join(', ') || 'none'} · Build Tools: {inspection.androidSdk.buildTools.join(', ') || 'none'}</p>
+						<div class="flex flex-wrap gap-x-4 gap-y-1 text-slate-500 dark:text-slate-400">
+							<span>Android Studio: {inspection.androidStudio.installed ? 'Detected' : 'Not found'}</span>
+							<span>Command-line Tools: {inspection.androidCli.installed ? 'Available' : 'Not found'}</span>
+						</div>
+					</div>
+				{:else if isLoading}
+					<div class="h-16 mb-3 rounded-md bg-slate-200/70 dark:bg-slate-800/70 animate-pulse" hidden={activeTab !== 'android'} aria-label="Checking Android SDK"></div>
+				{/if}
+				{#if needsInstallRoot || installRoot}
+				<div class="flex flex-col sm:flex-row sm:items-center gap-2 mb-3" hidden={activeTab !== 'android'}>
+					<div class="min-w-0 flex-1">
+						<p class="text-xs font-medium text-slate-700 dark:text-slate-300">Install location for missing tools</p>
+						<p class="mt-1 text-xs text-slate-500 dark:text-slate-400 font-mono truncate" title={installRoot ?? ''}>
+							{installRoot ?? 'Choose a folder'}
+						</p>
+					</div>
+					<button
+						type="button"
+						class="inline-flex items-center justify-center gap-2 h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+						onclick={() => (pathPickerOpen = true)}
+					>
+						<Icon name="lucide:folder-open" class="w-3.5 h-3.5" />
+						Choose folder
+					</button>
+				</div>
+				{/if}
+				{#key installRoot}
+				<div class="space-y-2.5">
+					<div hidden={activeTab !== 'flutter'}>
+					{#if fvmState?.installed}
+						<div class="border-y border-slate-200 dark:border-slate-800 py-3 space-y-3">
+							<div class="flex flex-col gap-1">
+								<div class="flex items-center justify-between gap-3">
+									<h4 class="text-sm font-semibold text-slate-900 dark:text-slate-100">Flutter versions</h4>
+									<span class="text-xs text-emerald-700 dark:text-emerald-400">FVM detected</span>
+								</div>
+								<p class="text-xs text-slate-500 dark:text-slate-400">Global: {fvmState.globalVersion ?? 'not set'}{#if fvmState.cachePath} · Cache: <span class="font-mono">{fvmState.cachePath}</span>{/if}</p>
+								{#if inspection?.flutter.installed}<p class="text-xs text-slate-500 dark:text-slate-400">System Flutter detected: {inspection.flutter.version ?? 'version unknown'} · <span class="font-mono">{inspection.flutter.path}</span></p>{/if}
+							</div>
+							{#if fvmState.versions.length > 0}
+								<div class="flex flex-col sm:flex-row gap-2">
+									<label class="sr-only" for="fvm-global-version">Installed Flutter versions</label>
+									<select
+										id="fvm-global-version"
+						class="min-w-0 flex-1 h-10 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-800 dark:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+										bind:value={selectedGlobalVersion}
+									>
+										{#each fvmState.versions as version (version.name)}
+											<option value={version.name}>{version.name}{version.dartVersion ? ` · Dart ${version.dartVersion}` : ''}</option>
+										{/each}
+									</select>
+									<button
+										type="button"
+									class="h-10 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+										onclick={() => void switchGlobalFlutterVersion()}
+										disabled={!selectedGlobalVersion || selectedGlobalVersion === fvmState.globalVersion || isSwitchingFvmVersion}
+									>
+										{isSwitchingFvmVersion ? 'Switching…' : 'Set active'}
+									</button>
+								</div>
+								<p class="text-xs text-slate-500 dark:text-slate-400">Only installed versions can be active. Search available releases below to add another version.</p>
+							{:else}
+								<p class="text-xs text-slate-500 dark:text-slate-400">No Flutter versions installed yet.</p>
+							{/if}
+							<div class="flex flex-col sm:flex-row gap-2">
+								<label class="sr-only" for="fvm-install-version">Flutter version to install</label>
+								<input
+									id="fvm-install-version"
+									class="min-w-0 flex-1 h-10 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+									bind:value={flutterVersionToInstall}
+									list="fvm-available-releases"
+									placeholder="Search releases or enter a version"
+									disabled={fvmInstallStatus === 'running'}
+								/>
+								<datalist id="fvm-available-releases">
+									{#each fvmState.availableVersions as release (`${release.channel}:${release.version}`)}
+										<option value={release.version} label={`${release.channel}${release.releaseDate ? ` · ${release.releaseDate.slice(0, 10)}` : ''}`}></option>
+									{/each}
+								</datalist>
+								<button
+									type="button"
+									class="h-10 px-3 py-2 rounded-lg bg-violet-600 text-white text-xs font-medium hover:bg-violet-700 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+									onclick={() => void installFlutterVersion()}
+									disabled={!flutterVersionToInstall.trim() || fvmInstallStatus === 'running'}
+								>
+									{fvmInstallStatus === 'running' ? 'Installing…' : 'Install version'}
+								</button>
+							</div>
+							{#if fvmInstallStatus !== 'idle'}
+								<div class="rounded-lg border border-slate-200 dark:border-slate-800 overflow-hidden">
+									<div class="flex items-center justify-between gap-2 px-3 py-2 bg-slate-100 dark:bg-slate-900 text-xs">
+										<span class="text-slate-600 dark:text-slate-300">{fvmInstallStatus === 'running' ? 'Installing Flutter SDK…' : `Install ${fvmInstallStatus}`}</span>
+										{#if fvmInstallStatus === 'running'}
+											<button type="button" class="text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400" onclick={() => void cancelFlutterVersionInstall()}>Cancel</button>
+										{/if}
+									</div>
+									<pre class="max-h-40 overflow-auto whitespace-pre-wrap break-words bg-slate-950 px-3 py-2 text-[11px] leading-5 text-slate-200">{fvmInstallLines.join('\n')}</pre>
+								</div>
+							{/if}
+							{#if fvmError}<p class="text-xs text-rose-600 dark:text-rose-400" role="alert">{fvmError}</p>{/if}
+							<p class="text-xs leading-5 text-slate-500 dark:text-slate-400">Global switches do not change project <code class="font-mono">.fvmrc</code>. Android Studio may need its Flutter SDK path set to FVM’s default link.</p>
+						</div>
+					{:else if fvmState}
+						{#if inspection?.flutter.installed}<p class="text-xs text-slate-500 dark:text-slate-400">System Flutter detected: {inspection.flutter.version ?? 'version unknown'} · <span class="font-mono">{inspection.flutter.path}</span></p>{/if}
+						<ToolInstallCard tool="mobile-fvm" title="FVM" description="Manage multiple Flutter SDK versions" installAllowed={Boolean(installRoot)} />
+					{:else if isLoadingFvm}
+						<div class="h-14 rounded-md bg-slate-200/70 dark:bg-slate-800/70 animate-pulse" aria-label="Checking FVM"></div>
+					{:else if fvmError}
+						<p class="text-xs text-rose-600 dark:text-rose-400" role="alert">{fvmError}</p>
+					{/if}
+					</div>
+					<section aria-labelledby="mobile-dev-project-heading" class="border-y border-slate-200 dark:border-slate-800 py-3 space-y-3" hidden={activeTab === 'android'}>
+						<div>
+							<h3 id="mobile-dev-project-heading" class="text-sm font-semibold text-slate-900 dark:text-slate-100">{activeTab === 'run' ? 'Project to run' : 'Project compatibility'}</h3>
+							<p class="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
+								{activeTab === 'run'
+									? 'Choose a Flutter project, then run it on the selected emulator.'
+									: 'Read pubspec.yaml and install a compatible Flutter release through FVM.'}
+							</p>
+						</div>
+						<div class="flex flex-col sm:flex-row gap-2">
+							<label class="sr-only" for="mobile-dev-project">Project to scan</label>
+							<select
+								id="mobile-dev-project"
+								class="min-w-0 flex-1 h-10 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-800 dark:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 disabled:opacity-60"
+								bind:value={selectedProjectId}
+								disabled={scannableProjects.length === 0 || isScanningProject}
+								onchange={() => {
+									projectScanPath = '';
+									void scanProject(selectedProjectId, '');
+								}}
+							>
+								{#if scannableProjects.length === 0}
+									<option value="">No workspace projects</option>
+								{:else}
+									<option value="" disabled>Select a project</option>
+									{#each scannableProjects as project (project.id)}
+										<option value={project.id}>{project.name}</option>
+									{/each}
+								{/if}
+							</select>
+							<button
+								type="button"
+								class="h-10 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+								onclick={() => (projectPathPickerOpen = true)}
+								disabled={isScanningProject}
+							>
+								Choose folder
+							</button>
+							<button
+								type="button"
+								class="h-10 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+								onclick={() => void scanProject()}
+								disabled={!selectedProjectId || isScanningProject}
+							>
+								{isScanningProject ? 'Scanning…' : 'Scan project'}
+							</button>
+						</div>
+						{#if projectScanError}
+							<p class="text-xs text-rose-600 dark:text-rose-400" role="alert">{projectScanError}</p>
+						{:else if isScanningProject}
+							<p class="text-xs text-slate-500 dark:text-slate-400" role="status">Reading project configuration…</p>
+						{:else if projectScan?.isFlutterProject}
+							<div class="space-y-2" hidden={activeTab !== 'flutter'}>
+								<p class="text-xs text-slate-600 dark:text-slate-300">
+									Flutter: <code class="font-mono">{projectScan.flutterConstraint ?? 'not specified'}</code>
+									<span class="text-slate-400 dark:text-slate-500"> · </span>
+									Dart: <code class="font-mono">{projectScan.dartConstraint ?? 'not specified'}</code>
+								</p>
+								{#if !fvmState?.installed}
+									<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+										<p class="text-xs text-slate-500 dark:text-slate-400">{activeTab === 'run' ? 'Install FVM from the Flutter tab to browse compatible releases.' : 'Install FVM above to browse compatible releases.'}</p>
+										{#if activeTab === 'run'}
+											<button type="button" class="text-xs font-medium text-violet-700 dark:text-violet-300 hover:underline underline-offset-2" onclick={() => (activeTab = 'flutter')}>Open Flutter</button>
+										{/if}
+									</div>
+								{:else if projectScan.flutterConstraint && !projectConstraintSupported}
+									<p class="text-xs text-amber-700 dark:text-amber-400">Could not interpret this Flutter constraint automatically. Choose a release from the full list.</p>
+								{:else if recommendedFlutterReleases.length > 0}
+									<div class="flex flex-wrap items-center gap-2">
+										<span class="text-xs text-slate-500 dark:text-slate-400">Recommended:</span>
+										{#each recommendedFlutterReleases as release (`${release.channel}:${release.version}`)}
+											{@const installed = fvmState.versions.some((version) => version.name === release.version)}
+											<button
+												type="button"
+												class="inline-flex items-center gap-1.5 min-h-9 px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+												onclick={() => void useRecommendedFlutterVersion(release.version)}
+												disabled={fvmInstallStatus === 'running' || (installed && release.version === fvmState.globalVersion)}
+											>
+												{release.version}<span class="text-slate-400 dark:text-slate-500">{installed ? '· Set active' : '· Install'}</span>
+											</button>
+										{/each}
+									</div>
+								{:else if fvmState.availableVersions.length === 0}
+									<p class="text-xs text-slate-500 dark:text-slate-400">FVM release list is unavailable. You can still enter a version below.</p>
+								{:else}
+									<p class="text-xs text-slate-500 dark:text-slate-400">No FVM release matches this Flutter constraint.</p>
+								{/if}
+							</div>
+							<div class="border-t border-slate-200 dark:border-slate-800 pt-3 space-y-2.5" hidden={activeTab !== 'run'}>
+								<div class="flex flex-wrap items-center justify-between gap-2">
+									<h4 class="text-sm font-semibold text-slate-900 dark:text-slate-100">Run on emulator</h4>
+									{#if flutterRunStatus === 'running'}
+										<span class="text-xs text-emerald-700 dark:text-emerald-400">Running</span>
+									{:else if flutterRunStatus === 'stopping'}
+										<span class="text-xs text-amber-700 dark:text-amber-400">Stopping</span>
+									{:else if flutterRunStatus === 'failed'}
+										<span class="text-xs text-rose-700 dark:text-rose-400">Run failed</span>
+									{:else if flutterRunStatus === 'exited'}
+										<span class="text-xs text-slate-500 dark:text-slate-400">Exited{flutterRunStatus && flutterRunCommand ? ` · ${flutterRunCommand}` : ''}</span>
+									{/if}
+								</div>
+								<p class="text-xs leading-5 text-slate-500 dark:text-slate-400">Uses the project’s FVM version and `.fvmrc` when present.</p>
+								{#if isStartingFlutterRun}
+									<button type="button" class="inline-flex items-center justify-center gap-2 h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 disabled:opacity-60" disabled>
+										<Icon name="lucide:loader-circle" class="w-4 h-4 animate-spin" />
+										Starting Flutter…
+									</button>
+								{:else if (flutterRunStatus === 'running' || flutterRunStatus === 'stopping') && flutterRunAction === 'run'}
+									<div class="flex flex-wrap gap-2">
+										<button
+											type="button"
+											class="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
+											onclick={() => void sendFlutterRunInput('hot-reload')}
+											disabled={flutterRunStatus !== 'running' || isSendingFlutterRunInput}
+										>
+											<Icon name="lucide:refresh-cw" class="w-3.5 h-3.5" />
+											Hot reload
+										</button>
+										<button
+											type="button"
+											class="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
+											onclick={() => void sendFlutterRunInput('hot-restart')}
+											disabled={flutterRunStatus !== 'running' || isSendingFlutterRunInput}
+										>
+											<Icon name="lucide:rotate-cw" class="w-3.5 h-3.5" />
+											Hot restart
+										</button>
+										<button
+											type="button"
+											class="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg border border-rose-300 dark:border-rose-900/70 bg-white dark:bg-slate-900 text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-50"
+											onclick={() => void stopFlutterProject()}
+											disabled={flutterRunStatus === 'stopping'}
+										>
+											{#if flutterRunStatus === 'stopping'}<Icon name="lucide:loader-circle" class="w-3.5 h-3.5 animate-spin" />{:else}<Icon name="lucide:square" class="w-3.5 h-3.5" />{/if}
+											Stop run
+										</button>
+									</div>
+								{:else if flutterRunStatus === 'running' || flutterRunStatus === 'stopping'}
+									<p class="text-xs text-slate-500 dark:text-slate-400">A Flutter command is active in the Flutter tab.</p>
+									<button type="button" class="text-xs font-medium text-violet-700 dark:text-violet-300 hover:underline underline-offset-2" onclick={() => (activeTab = 'flutter')}>Open Flutter tab</button>
+								{:else}
+									<button
+										type="button"
+										class="inline-flex items-center justify-center gap-2 h-9 px-3 rounded-lg bg-violet-600 text-white text-xs font-medium hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+										onclick={() => void startFlutterProject()}
+										disabled={!canRunFlutterProject || isStartingFlutterRun}
+									>
+										<Icon name="lucide:play" class="w-3.5 h-3.5" />
+										Run
+									</button>
+									{#if !emulatorStatus.ready}
+										<p class="text-xs text-slate-500 dark:text-slate-400">Start the selected emulator before running the project.</p>
+									{:else if !fvmState?.installed && !inspection?.flutter.installed}
+										<p class="text-xs text-slate-500 dark:text-slate-400">Install FVM or Flutter before running this project.</p>
+									{/if}
+								{/if}
+								{#if flutterRunError}<p class="text-xs text-rose-600 dark:text-rose-400" role="alert">{flutterRunError}</p>{/if}
+								{#if flutterRunSessionId && flutterRunOutput.length > 0}
+									<div class="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800">
+										<p class="truncate border-b border-slate-200 dark:border-slate-800 px-3 py-2 font-mono text-[11px] text-slate-500 dark:text-slate-400" title={flutterRunCommand}>{flutterRunCommand}</p>
+										<pre class="max-h-48 overflow-auto whitespace-pre-wrap break-words bg-slate-950 px-3 py-2 text-[11px] leading-5 text-slate-200" aria-live="polite">{@html processAnsiCodes(cleanTerminalOutput(flutterRunOutput.join('')))}</pre>
+									</div>
+								{/if}
+							</div>
+						{:else if projectScan}
+							<p class="text-xs text-slate-500 dark:text-slate-400">No Flutter project found in {projectScan.projectName}. Select another workspace project or folder.</p>
+						{:else if !selectedProjectId && !projectScanPath}
+							<p class="text-xs text-slate-500 dark:text-slate-400">Open a project in Clopen to scan its Flutter configuration.</p>
+						{/if}
+					</section>
+					<section aria-labelledby="mobile-dev-flutter-commands-heading" class="border-y border-slate-200 dark:border-slate-800 py-3 space-y-3" hidden={activeTab !== 'flutter'}>
+						<div>
+							<h4 id="mobile-dev-flutter-commands-heading" class="text-sm font-semibold text-slate-900 dark:text-slate-100">Flutter commands</h4>
+							<p class="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">Run checks and project commands with the selected Flutter SDK.</p>
+						</div>
+						{#if isStartingFlutterRun}
+							<p class="text-xs text-slate-500 dark:text-slate-400" role="status">Starting {flutterRunAction === 'run' ? 'Flutter run' : 'Flutter command'}…</p>
+						{:else if (flutterRunStatus === 'running' || flutterRunStatus === 'stopping') && flutterRunAction === 'run'}
+							<div class="flex flex-wrap items-center gap-2">
+								<p class="mr-auto text-xs text-slate-500 dark:text-slate-400">Flutter app is running on the Run tab.</p>
+								<button type="button" class="text-xs font-medium text-violet-700 dark:text-violet-300 hover:underline underline-offset-2" onclick={() => (activeTab = 'run')}>Open Run</button>
+							</div>
+						{:else if flutterRunStatus === 'running' || flutterRunStatus === 'stopping'}
+							<div class="flex flex-wrap items-center gap-2">
+								<span class="mr-auto min-w-0 truncate font-mono text-[11px] text-slate-500 dark:text-slate-400" title={flutterRunCommand}>{flutterRunCommand}</span>
+								{#if flutterRunAction === 'licenses' && flutterRunStatus === 'running'}
+									<button type="button" class="h-9 px-3 rounded-lg bg-violet-600 text-xs font-medium text-white hover:bg-violet-700 disabled:opacity-50" onclick={() => void sendFlutterRunInput('license-accept')} disabled={isSendingFlutterRunInput}>Accept current license</button>
+									<button type="button" class="h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50" onclick={() => void sendFlutterRunInput('license-reject')} disabled={isSendingFlutterRunInput}>Reject</button>
+								{/if}
+								<button type="button" class="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-rose-300 dark:border-rose-900/70 text-xs font-medium text-rose-700 dark:text-rose-300 disabled:opacity-50" onclick={() => void stopFlutterProject()} disabled={flutterRunStatus === 'stopping'}>
+									{#if flutterRunStatus === 'stopping'}<Icon name="lucide:loader-circle" class="w-3.5 h-3.5 animate-spin" />{:else}<Icon name="lucide:square" class="w-3.5 h-3.5" />{/if}
+									Stop command
+								</button>
+							</div>
+						{:else}
+							<div class="flex flex-wrap gap-2">
+								<button type="button" class="h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50" onclick={() => void startFlutterTool('doctor')} disabled={!canRunFlutterTools || isStartingFlutterRun}>Doctor</button>
+								<button type="button" class="h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50" onclick={() => void startFlutterTool('licenses')} disabled={!canRunFlutterTools || isStartingFlutterRun}>Android licenses</button>
+								<button type="button" class="h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50" onclick={() => void startFlutterTool('pub-get')} disabled={!canRunFlutterTools || isStartingFlutterRun}>Pub get</button>
+								<button type="button" class="h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50" onclick={() => void startFlutterTool('analyze')} disabled={!canRunFlutterTools || isStartingFlutterRun}>Analyze</button>
+								<button type="button" class="h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50" onclick={() => void startFlutterTool('clean')} disabled={!canRunFlutterTools || isStartingFlutterRun} title="Remove generated build artifacts">Clean</button>
+							</div>
+							{#if !canRunFlutterTools}<p class="text-xs text-slate-500 dark:text-slate-400">Scan a Flutter project and install FVM or Flutter to enable these commands.</p>{/if}
+						{/if}
+						{#if flutterRunError}<p class="text-xs text-rose-600 dark:text-rose-400" role="alert">{flutterRunError}</p>{/if}
+						{#if flutterRunSessionId && flutterRunAction !== 'run' && flutterRunOutput.length > 0}
+							<div class="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800">
+								<pre class="max-h-48 overflow-auto whitespace-pre-wrap break-words bg-slate-950 px-3 py-2 text-[11px] leading-5 text-slate-200" aria-live="polite">{@html processAnsiCodes(cleanTerminalOutput(flutterRunOutput.join('')))}</pre>
+							</div>
+						{/if}
+					</section>
+					<div hidden={activeTab !== 'android'}>
+					<ToolInstallCard tool="mobile-java" title="Java / JDK 17" description="Temurin JDK 17" installAllowed={Boolean(installRoot)} />
+					{#if !androidSdkReady}
+						{#if inspection?.androidCli.installed}
+							<label class="flex items-start gap-2.5 rounded-lg border border-amber-200 dark:border-amber-900/70 bg-amber-50 dark:bg-amber-950/30 p-3 text-xs leading-5 text-amber-900 dark:text-amber-200">
+								<input class="mt-0.5 accent-amber-600" type="checkbox" bind:checked={androidLicensesAccepted} />
+								<span>I accept the <a class="font-semibold underline underline-offset-2" href="https://developer.android.com/studio/terms" target="_blank" rel="noopener noreferrer">Android SDK License</a>. Required before installing SDK packages.</span>
+							</label>
+							<ToolInstallCard
+								tool="mobile-android-sdk"
+								title="Install missing SDK packages"
+								description="Uses the available SDK package manager."
+								installAllowed={canInstallAndroidSdk}
+								acceptLicenses={androidLicensesAccepted}
+							/>
+						{:else}
+						<p class="text-xs leading-5 text-slate-500 dark:text-slate-400">Use Android Studio’s SDK Manager or install Android CLI to add missing packages.</p>
+						<ToolInstallCard tool="mobile-android-cli" title="Android Command-line Tools" description="Google Android CLI" installAllowed={Boolean(installRoot)} />
+					{/if}
+					{/if}
+					<section aria-labelledby="mobile-dev-environment-heading" class="border-y border-slate-200 dark:border-slate-800 py-3 space-y-2.5">
+						<div>
+							<h4 id="mobile-dev-environment-heading" class="text-sm font-semibold text-slate-900 dark:text-slate-100">Shell environment</h4>
+							{#if environmentStatus?.target}
+								<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Target: <span class="font-mono">{environmentStatus.target}</span></p>
+							{:else if environmentStatus && !environmentStatus.supported}
+								<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Automatic setup supports zsh, bash, sh, and Windows user environment.</p>
+							{/if}
+						</div>
+						{#if environmentError}
+							<p class="text-xs text-rose-600 dark:text-rose-400" role="alert">{environmentError}</p>
+						{:else if environmentStatus?.configured}
+							<p class="text-xs text-emerald-700 dark:text-emerald-400" role="status">
+								{environmentWasAdded ? 'Added to the shell environment. Open a new terminal to load changes.' : 'Detected tool paths are already configured.'}
+							</p>
+						{:else if environmentStatus?.canConfigure && environmentStatus.missingEntries.length > 0}
+							<p class="text-xs leading-5 text-slate-500 dark:text-slate-400">Missing: {environmentStatus.missingEntries.join(' · ')}</p>
+						{:else if environmentStatus && !environmentStatus.canConfigure}
+							<p class="text-xs text-slate-500 dark:text-slate-400">No installed mobile tools are ready to add.</p>
+						{:else}
+							<p class="text-xs text-slate-500 dark:text-slate-400" role="status">Checking installed tool paths…</p>
+						{/if}
+						<button
+							type="button"
+							class="h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+							onclick={() => void addEnvironmentToPath()}
+							disabled={isAddingEnvironment || isLoadingEnvironment || !environmentStatus?.supported || !environmentStatus.canConfigure || environmentStatus.configured}
+						>
+							{isAddingEnvironment ? 'Updating…' : environmentStatus?.configured ? 'Already in PATH' : 'Add to PATH'}
+						</button>
+					</section>
+					</div>
+				</div>
+				{/key}
+			</section>
+		</div>
+	{/snippet}
+</Modal>
+<PathBrowser
+	bind:isOpen={pathPickerOpen}
+	onClose={() => (pathPickerOpen = false)}
+	onSelect={(path) => void chooseInstallRoot(path)}
+	title="Choose an install folder"
+	confirmText="Select folder"
+	initialPath={installRoot ?? ''}
+	mode="directory"
+/>
+<PathBrowser
+	bind:isOpen={projectPathPickerOpen}
+	onClose={() => (projectPathPickerOpen = false)}
+	onSelect={(path) => {
+		projectPathPickerOpen = false;
+		projectScanPath = path;
+		void scanProject(selectedProjectId, path);
+	}}
+	title="Choose a Flutter project folder"
+	confirmText="Scan folder"
+	initialPath={selectedProjectPath}
+	mode="directory"
+	allowFolderActions={false}
+/>

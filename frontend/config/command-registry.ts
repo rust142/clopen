@@ -38,7 +38,8 @@ import {
 	openContainersDialog,
 	openMemoryDialog,
 	openNotesDialog,
-	openDeploymentsDialog
+	openDeploymentsDialog,
+	openMobileDevDialog
 } from '$frontend/stores/ui/quick-panels.svelte';
 import { aiChangesState } from '$frontend/stores/features/ai-changes.svelte';
 import { openAiChanges } from '$frontend/stores/ui/ai-changes-modal.svelte';
@@ -473,6 +474,15 @@ export function getCommandActions(): CommandAction[] {
 		icon: 'lucide:rocket',
 		keywords: ['deploy', 'deployment', 'build', 'release', 'ship', 'hosting', 'production', 'live', 'logs', 'vercel', 'netlify', 'railway', 'render', 'coolify'],
 		run: () => openDeploymentsDialog()
+	});
+
+	actions.push({
+		id: 'mobile-dev',
+		label: 'Mobile Dev',
+		description: 'Inspect the Android toolchain and launch an emulator',
+		icon: 'lucide:smartphone',
+		keywords: ['mobile', 'android', 'flutter', 'emulator', 'avd', 'sdk', 'device'],
+		run: openMobileDevDialog
 	});
 
 	// ── Git hosting ─────────────────────────────────────────────────────────

@@ -14,7 +14,8 @@
  */
 
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { homedir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
 import { debug } from '$shared/utils/logger';
 import { isElevated } from '$backend/utils/privilege';
 import { getClopenDir } from '$backend/utils/paths';
@@ -22,8 +23,25 @@ import { resolveBinary, resolveBinaryWithRefresh } from '$backend/utils/cli';
 import { resolveStaticCurlAsset } from '$backend/utils/static-curl';
 import { getStackEnginesDir, readEngineSdkVersion, getRequiredSdkVersion } from './sdk-loader';
 import { engineCliInstallArg, engineCliTrustedPackages, getEngineCliSpec, getRequiredEngineCliSpec, resolveEngineCli } from './engine-cli';
+import { getMobileInstallRoot } from '../mobile-dev/config';
+import { resolveFvmBinary } from '../mobile-dev/fvm';
 
-export type ToolId = 'git' | 'claude' | 'opencode' | 'copilot' | 'codex' | 'qwen' | 'pi' | 'cline' | 'grok-build' | 'chrome';
+export type ToolId =
+	| 'git'
+	| 'claude'
+	| 'opencode'
+	| 'copilot'
+	| 'codex'
+	| 'qwen'
+	| 'pi'
+	| 'cline'
+	| 'grok-build'
+	| 'chrome'
+	| 'mobile-java'
+	| 'mobile-android-cli'
+	| 'mobile-android-sdk'
+	| 'mobile-fvm'
+	| 'mobile-flutter-version';
 
 export interface ManualInstruction {
 	label: string;
@@ -428,10 +446,13 @@ export function getChromeExecutablePath(): string | null {
 async function runVersion(binary: string, versionFlag = '--version'): Promise<string | null> {
 	try {
 		const proc = Bun.spawn([binary, versionFlag], { stdout: 'pipe', stderr: 'pipe' });
-		const exitCode = await proc.exited;
+		const [stdout, stderr, exitCode] = await Promise.all([
+			new Response(proc.stdout).text(),
+			new Response(proc.stderr).text(),
+			proc.exited
+		]);
 		if (exitCode !== 0) return null;
-		const stdout = await new Response(proc.stdout).text();
-		const first = stdout.trim().split('\n')[0]?.trim() ?? '';
+		const first = (stdout || stderr).trim().split('\n')[0]?.trim() ?? '';
 		return first || null;
 	} catch {
 		return null;
@@ -439,6 +460,8 @@ async function runVersion(binary: string, versionFlag = '--version'): Promise<st
 }
 
 export async function getToolStatus(tool: ToolId): Promise<ToolStatus> {
+	if (tool.startsWith('mobile-')) return mobileToolStatus(tool);
+
 	if (tool === 'chrome') {
 		const resolved = getChromeExecutablePath();
 		if (!resolved) return { tool, installed: false, version: null, source: null };
@@ -494,6 +517,92 @@ export async function getToolStatus(tool: ToolId): Promise<ToolStatus> {
 	if (!version) return { tool, installed: false, version: null, source: null };
 
 	return { tool, installed: true, version, source: resolved };
+}
+
+function mobileRoot(): string | null {
+	return getMobileInstallRoot();
+}
+
+async function mobileToolStatus(tool: ToolId): Promise<ToolStatus> {
+	if (tool === 'mobile-fvm' || tool === 'mobile-flutter-version') {
+		const binary = resolveFvmBinary();
+		return { tool, installed: Boolean(binary), version: binary ? await runVersion(binary) : null, source: binary };
+	}
+	const root = mobileRoot();
+	const windows = process.platform === 'win32';
+	const javaRoot = root ? join(root, 'jdk', '17') : null;
+	const java = javaRoot ? process.platform === 'darwin' ? join(javaRoot, 'Contents', 'Home', 'bin', 'java') : join(javaRoot, 'bin', windows ? 'java.exe' : 'java') : null;
+	const android = root ? join(root, 'bin', windows ? 'android.exe' : 'android') : null;
+	const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || defaultAndroidSdkPath();
+	const systemJava = systemJavaPath();
+	const javaSource = systemJava && existsSync(systemJava) ? systemJava : java && existsSync(java) ? java : null;
+	const androidSource = existingAndroidPackageManager() ?? (android && existsSync(android) ? android : null);
+	const hasApi37 = Boolean(sdk && (() => {
+		try {
+			return hasSdkPlatformName(readdirSync(join(sdk, 'platforms')), 37);
+		} catch {
+			return false;
+		}
+	})());
+	const installed =
+		tool === 'mobile-java' ? Boolean(javaSource && existsSync(javaSource)) :
+		tool === 'mobile-android-cli' ? Boolean(androidSource && existsSync(androidSource)) :
+		Boolean(sdk && existsSync(join(sdk, 'cmdline-tools', 'latest')) && existsSync(join(sdk, 'platform-tools', windows ? 'adb.exe' : 'adb')) && existsSync(join(sdk, 'emulator', windows ? 'emulator.exe' : 'emulator')) && hasApi37 && existsSync(join(sdk, 'build-tools', '36.0.0')));
+	const source =
+		tool === 'mobile-java' ? javaSource :
+		tool === 'mobile-android-cli' ? androidSource :
+		(sdk ?? null);
+	let version: string | null = null;
+	if (tool === 'mobile-java' && javaRoot && javaSource === java) version = readJavaVersion(join(javaRoot, process.platform === 'darwin' ? 'Contents' : '', process.platform === 'darwin' ? 'Home' : '', 'release'));
+	if (!version && tool === 'mobile-android-cli' && androidSource) {
+		version = await runVersion(androidSource, basename(androidSource).toLowerCase().startsWith('sdkmanager') ? '--version' : '-V');
+	}
+	if (!version && tool === 'mobile-java' && javaSource) version = await runVersion(javaSource, '-version');
+	return { tool, installed, version, source: installed ? source ?? null : null };
+}
+
+export function hasSdkPlatformName(platforms: string[], apiLevel: number): boolean {
+	const prefix = `android-${apiLevel}`;
+	return platforms.some((name) => name === prefix || name.startsWith(`${prefix}.`));
+}
+
+function systemJavaPath(): string | null {
+	const executable = process.platform === 'win32' ? 'java.exe' : 'java';
+	const studioJava = process.platform === 'darwin'
+		? ['/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/java', join(homedir(), 'Applications', 'Android Studio.app', 'Contents', 'jbr', 'Contents', 'Home', 'bin', 'java')]
+		: process.platform === 'win32'
+			? [process.env.ProgramFiles ? join(process.env.ProgramFiles, 'Android', 'Android Studio', 'jbr', 'bin', executable) : null]
+			: ['/opt/android-studio/jbr/bin/java', join(homedir(), 'android-studio', 'jbr', 'bin', 'java')];
+	const javaHome = process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin', executable) : null;
+	return [javaHome, resolveBinary('java'), ...studioJava].find((path) => path && existsSync(path)) ?? null;
+}
+
+function defaultAndroidSdkPath(): string | null {
+	if (process.platform === 'darwin') return join(homedir(), 'Library', 'Android', 'sdk');
+	if (process.platform === 'linux') return join(homedir(), 'Android', 'Sdk');
+	if (process.platform === 'win32') return join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'Android', 'Sdk');
+	return null;
+}
+
+function existingAndroidPackageManager(): string | null {
+	const android = resolveBinary('android');
+	if (android) return android;
+	const onPath = resolveBinary('sdkmanager');
+	if (onPath) return onPath;
+	const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || defaultAndroidSdkPath();
+	if (!sdk) return null;
+	const manager = join(sdk, 'cmdline-tools', 'latest', 'bin', process.platform === 'win32' ? 'sdkmanager.bat' : 'sdkmanager');
+	return existsSync(manager) ? manager : null;
+}
+
+function readVersionFile(path: string | null): string | null {
+	if (!path) return null;
+	try { return readFileSync(path, 'utf8').trim().split(/\r?\n/, 1)[0] || null; } catch { return null; }
+}
+
+function readJavaVersion(path: string): string | null {
+	const value = readVersionFile(path);
+	return value?.match(/JAVA_VERSION="([^"]+)"/)?.[1] ?? null;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -851,7 +960,8 @@ function pickLinuxChromeStrategy(
  * Result is platform- and privilege-aware: recipes that would fail
  * non-interactively are marked autoInstallable=false.
  */
-export async function resolveRecipe(tool: ToolId): Promise<Recipe> {
+export async function resolveRecipe(tool: ToolId, options: { acceptLicenses?: boolean; flutterVersion?: string } = {}): Promise<Recipe> {
+	if (tool.startsWith('mobile-')) return resolveMobileRecipe(tool, options.acceptLicenses ?? false, options.flutterVersion);
 	switch (tool) {
 		case 'git': return resolveGitRecipe();
 		case 'chrome': return resolveChromeRecipe();
@@ -865,4 +975,51 @@ export async function resolveRecipe(tool: ToolId): Promise<Recipe> {
 		case 'grok-build':
 			return resolveEngineRecipe(tool);
 	}
+	throw new Error(`No install recipe for ${tool}`);
+}
+
+function resolveMobileRecipe(tool: ToolId, acceptLicenses: boolean, flutterVersion?: string): Recipe {
+	const script = join(import.meta.dir, '..', 'mobile-dev', 'install-cli.ts');
+	const component = tool === 'mobile-flutter-version' ? 'fvm-version' : tool.slice('mobile-'.length);
+	const installRoot = getMobileInstallRoot();
+	const titles: Record<string, string> = {
+		java: 'Java JDK 17',
+		'android-cli': 'Android command-line tools',
+		'android-sdk': 'Android SDK packages',
+		fvm: 'FVM',
+		'flutter-version': `Flutter ${flutterVersion ?? 'version'}`
+	};
+	if (tool === 'mobile-flutter-version') {
+		if (!resolveFvmBinary()) return { tool, autoInstallable: false, unavailableReason: 'Install FVM first.', missingPrereqs: [], manualInstructions: [] };
+		if (!flutterVersion || !/^(?:stable|beta|dev|\d+\.\d+\.\d+(?:[-+][\w.-]+)?)$/.test(flutterVersion)) {
+			return { tool, autoInstallable: false, unavailableReason: 'Enter a Flutter version or channel first.', missingPrereqs: [], manualInstructions: [] };
+		}
+		return {
+			tool,
+			autoInstallable: true,
+			missingPrereqs: [],
+			manualInstructions: [],
+			command: [process.execPath, script, component, installRoot ?? '', flutterVersion],
+			cwd: getClopenDir(),
+			displayCommand: `fvm install ${flutterVersion}`
+		};
+	}
+	if (tool === 'mobile-fvm' && resolveFvmBinary()) {
+		return { tool, autoInstallable: false, unavailableReason: 'FVM is already installed.', missingPrereqs: [], manualInstructions: [] };
+	}
+	if (!installRoot && tool !== 'mobile-android-sdk') {
+		return { tool, autoInstallable: false, unavailableReason: 'Choose an install folder in Mobile Dev first.', missingPrereqs: [], manualInstructions: [] };
+	}
+	if (!installRoot && tool === 'mobile-android-sdk' && !existingAndroidPackageManager()) {
+		return { tool, autoInstallable: false, unavailableReason: 'Install Android Command-line Tools or choose an install folder first.', missingPrereqs: [], manualInstructions: [] };
+	}
+	return {
+		tool,
+		autoInstallable: true,
+		missingPrereqs: [],
+		manualInstructions: [],
+		command: [process.execPath, script, component, installRoot ?? '', ...(tool === 'mobile-android-sdk' && acceptLicenses ? ['--accept-licenses'] : [])],
+		cwd: getClopenDir(),
+		displayCommand: `Install ${titles[component] ?? component} in ${installRoot}`
+	};
 }
