@@ -91,6 +91,13 @@ export const NETWORK_GROUPS: NetworkFeatureGroup[] = [
 				description: 'Neighbours this machine resolved to a MAC',
 				icon: 'lucide:table-2',
 				keywords: ['neighbour', 'neighbor', 'mac', 'table']
+			},
+			{
+				id: 'interfaces',
+				label: 'Interfaces & IP',
+				description: 'Local interfaces, gateway and public IP',
+				icon: 'lucide:router',
+				keywords: ['adapter', 'nic', 'gateway', 'public ip', 'mac', 'router']
 			}
 		]
 	}

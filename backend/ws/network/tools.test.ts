@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { parseDefaultGateway } from './interfaces';
 import { parsePingRtt } from './ping';
 import { parseWhoisQuery, summarizeRdap } from './whois';
 
@@ -120,5 +121,27 @@ describe('summarizeRdap', () => {
 		expect(summarizeRdap(null, { kind: 'domain', query: 'example.com' })).toMatchObject({
 			error: 'Registry returned an unexpected response'
 		});
+	});
+});
+
+describe('parseDefaultGateway', () => {
+	test('reads the macOS route output', () => {
+		expect(parseDefaultGateway('route to: default\n  gateway: 192.168.0.1\n')).toBe('192.168.0.1');
+	});
+
+	test('reads the Linux route output', () => {
+		expect(parseDefaultGateway('default via 10.0.0.1 dev eth0 proto dhcp')).toBe('10.0.0.1');
+	});
+
+	test('reads the Windows route table', () => {
+		expect(
+			parseDefaultGateway(
+				'          0.0.0.0          0.0.0.0      192.168.1.1    192.168.1.20     25'
+			)
+		).toBe('192.168.1.1');
+	});
+
+	test('returns null when no default route is printed', () => {
+		expect(parseDefaultGateway('no routes here')).toBeNull();
 	});
 });

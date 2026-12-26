@@ -18,6 +18,7 @@ import type { NetworkReport } from '$shared/types/network';
 import { checkDns, checkReach, checkTls } from './check';
 import { lookupRecords } from './dns';
 import { checkHttp } from './http';
+import { checkInterfaces } from './interfaces';
 import { checkLanIps, detectLanSegments } from './ip';
 import { checkNeighbours } from './neighbours';
 import { checkPing } from './ping';
@@ -116,6 +117,11 @@ export const networkRouter = createRouter()
 		'network:check-neighbours',
 		{ response: t.Any() },
 		async () => ({ report: await checkNeighbours(), error: null })
+	)
+	.http(
+		'network:check-interfaces',
+		{ response: t.Any() },
+		async () => ({ report: await checkInterfaces(), error: null })
 	)
 	.http(
 		'network:check-whois',
