@@ -19,6 +19,7 @@ import { checkDns, checkReach, checkTls } from './check';
 import { lookupRecords } from './dns';
 import { checkHttp } from './http';
 import { checkLanIps, detectLanSegments } from './ip';
+import { checkNeighbours } from './neighbours';
 import { checkPorts } from './scan';
 
 const DNS_TYPES = t.Union([
@@ -108,4 +109,9 @@ export const networkRouter = createRouter()
 			if (!parsed.ok) return { report: null, error: parsed.error };
 			return { report: await checkLanIps(data.spec.trim(), parsed.ips), error: null };
 		}
+	)
+	.http(
+		'network:check-neighbours',
+		{ response: t.Any() },
+		async () => ({ report: await checkNeighbours(), error: null })
 	);

@@ -70,6 +70,13 @@ export const NETWORK_GROUPS: NetworkFeatureGroup[] = [
 				description: 'Whether a LAN address is already taken',
 				icon: 'lucide:ethernet-port',
 				keywords: ['lan', 'subnet', 'cidr', 'free', 'taken', 'range']
+			},
+			{
+				id: 'arp',
+				label: 'ARP table',
+				description: 'Neighbours this machine resolved to a MAC',
+				icon: 'lucide:table-2',
+				keywords: ['neighbour', 'neighbor', 'mac', 'table']
 			}
 		]
 	}
