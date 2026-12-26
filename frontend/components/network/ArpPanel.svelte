@@ -97,8 +97,23 @@
 								>
 									{entry.local ? 'local' : 'routed'}
 								</span>
-								<span class="ml-auto font-mono text-[11px] text-slate-600 dark:text-slate-400 break-all text-right">
-									{entry.mac}
+								{#if entry.vendor}
+									<span
+										class="px-1.5 py-0.5 rounded-md bg-violet-500/10 text-[10px] text-violet-700 dark:text-violet-300 shrink-0 truncate max-w-[45%]"
+										title="Vendor from the MAC OUI prefix"
+									>
+										{entry.vendor}
+									</span>
+								{/if}
+								<span class="ml-auto flex flex-col items-end min-w-0 text-right">
+									{#if entry.hostname}
+										<span class="text-[11px] text-slate-700 dark:text-slate-300 truncate max-w-full">
+											{entry.hostname}
+										</span>
+									{/if}
+									<span class="font-mono text-[11px] text-slate-600 dark:text-slate-400 break-all">
+										{entry.mac}
+									</span>
 								</span>
 							</li>
 						{/each}

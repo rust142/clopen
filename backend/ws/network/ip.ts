@@ -17,10 +17,12 @@
  * rather than as a free address.
  */
 
+import { reverse } from 'node:dns/promises';
 import { networkInterfaces } from 'node:os';
 import type { IpUsage, LanIpEntry, LanIpScanReport, LanSegment } from '$shared/types/network';
 import { intToIpv4, ipv4ToInt } from '$shared/utils/ip-spec';
-import { tcpConnectMs } from './probe';
+import { lookupVendor } from './oui';
+import { tcpConnectMs, withTimeout } from './probe';
 
 /** Addresses probed at once: wide enough to finish a /24, narrow enough to behave. */
 const CONCURRENCY = 48;
@@ -36,6 +38,12 @@ const TCP_PROBE_TIMEOUT_MS = 1200;
 
 /** Ports a device is likely to expose when ICMP is blocked. */
 const TCP_PROBE_PORTS = [445, 80, 22];
+
+/** Reverse DNS is a nicety: a slow resolver must not hold the whole report. */
+const RDNS_TIMEOUT_MS = 1200;
+
+/** Reverse lookups in flight at once. */
+const RDNS_CONCURRENCY = 16;
 
 /** Interface names that carry no LAN of their own: tunnels and virtual bridges. */
 const VIRTUAL_INTERFACE =
@@ -88,6 +96,8 @@ export async function checkLanIps(spec: string, ips: string[]): Promise<LanIpSca
 				ip,
 				usage: usageOf(evidence, local, unreachable, pingMissing),
 				mac: null,
+				hostname: null,
+				vendor: null,
 				evidence,
 				local,
 				ms: Math.round(performance.now() - entryStarted)
@@ -106,9 +116,17 @@ export async function checkLanIps(spec: string, ips: string[]): Promise<LanIpSca
 		const mac = neighbours.get(entry.ip);
 		if (!mac) continue;
 		entry.mac = mac;
+		entry.vendor = lookupVendor(mac);
 		entry.usage = 'in-use';
 		if (!entry.evidence.includes('arp')) entry.evidence.push('arp');
 	}
+
+	// Only addresses that answered get a reverse lookup — asking about a free
+	// address wastes the resolver's time and cannot produce a useful name.
+	const answered = entries.filter((entry) => entry.usage === 'in-use');
+	await mapBounded(answered, RDNS_CONCURRENCY, async (entry) => {
+		entry.hostname = await reverseHostname(entry.ip);
+	});
 
 	return {
 		spec,
@@ -258,6 +276,33 @@ function collectedSegments(): AttachedSegment[] {
 
 export function isVirtualInterface(name: string): boolean {
 	return VIRTUAL_INTERFACE.test(name);
+}
+
+/** Reverse-DNS name for an address, or null when there is none / it slow-polls. */
+export async function reverseHostname(ip: string): Promise<string | null> {
+	try {
+		const names = await withTimeout(reverse(ip), RDNS_TIMEOUT_MS, 'reverse DNS');
+		const name = names[0]?.trim().replace(/\.$/, '');
+		return name ? name : null;
+	} catch {
+		return null;
+	}
+}
+
+/** Run an async mapper over `items` with at most `limit` in flight. */
+export async function mapBounded<T>(
+	items: T[],
+	limit: number,
+	work: (item: T) => Promise<void>
+): Promise<void> {
+	let cursor = 0;
+	async function worker(): Promise<void> {
+		while (cursor < items.length) {
+			const item = items[cursor++];
+			await work(item);
+		}
+	}
+	await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => worker()));
 }
 
 /** True when this machine sits directly on the segment holding `ip`. */

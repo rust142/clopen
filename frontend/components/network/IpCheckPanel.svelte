@@ -139,10 +139,23 @@
 				{#if inUse.length}
 					<ul class="flex flex-col divide-y divide-slate-100 dark:divide-slate-800">
 						{#each inUse as entry (entry.ip)}
-							<li class="flex items-center gap-2 py-1.5 min-w-0">
+							<li class="flex flex-wrap items-center gap-x-2 gap-y-1 py-1.5 min-w-0">
 								<span class="font-mono text-xs text-slate-800 dark:text-slate-200 shrink-0">
 									{entry.ip}
 								</span>
+								{#if entry.hostname}
+									<span class="text-[11px] text-slate-700 dark:text-slate-300 truncate max-w-[60%]">
+										{entry.hostname}
+									</span>
+								{/if}
+								{#if entry.vendor}
+									<span
+										class="px-1.5 py-0.5 rounded-md bg-violet-500/10 text-[10px] text-violet-700 dark:text-violet-300 shrink-0"
+										title="Vendor from the MAC OUI prefix"
+									>
+										{entry.vendor}
+									</span>
+								{/if}
 								<span class="flex flex-wrap gap-1 min-w-0">
 									{#each entry.evidence as signal (signal)}
 										<span

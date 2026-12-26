@@ -86,6 +86,10 @@ export interface LanIpEntry {
 	usage: IpUsage;
 	/** Neighbour-table evidence, only for an address on an attached segment. */
 	mac: string | null;
+	/** Reverse-DNS name when the resolver has one. */
+	hostname: string | null;
+	/** Vendor from the MAC's OUI prefix, or null when unknown/random. */
+	vendor: string | null;
 	/** What answered — `icmp`, `arp`, `tcp:445`. Empty when nothing did. */
 	evidence: string[];
 	/** True when this machine sits on the same segment, so ARP can answer. */
@@ -119,6 +123,10 @@ export interface LanSegment {
 export interface NeighbourEntry {
 	ip: string;
 	mac: string;
+	/** Reverse-DNS name when the resolver has one. */
+	hostname: string | null;
+	/** Vendor from the MAC's OUI prefix, or null when unknown/random. */
+	vendor: string | null;
 	/** True when the address sits on a segment this machine is attached to. */
 	local: boolean;
 }
