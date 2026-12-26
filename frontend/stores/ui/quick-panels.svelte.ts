@@ -6,6 +6,8 @@
  * tracks whether the modal is visible.
  */
 
+import { networkStore, type NetworkFeatureId } from '$frontend/stores/features/network.svelte';
+
 interface QuickPanelsState {
 	newProjectOpen: boolean;
 	remoteAccessOpen: boolean;
@@ -14,6 +16,7 @@ interface QuickPanelsState {
 	sshClientOpen: boolean;
 	portsOpen: boolean;
 	containersOpen: boolean;
+	networkOpen: boolean;
 	memoryOpen: boolean;
 	notesOpen: boolean;
 	deploymentsOpen: boolean;
@@ -27,6 +30,7 @@ export const quickPanelsState = $state<QuickPanelsState>({
 	sshClientOpen: false,
 	portsOpen: false,
 	containersOpen: false,
+	networkOpen: false,
 	memoryOpen: false,
 	notesOpen: false,
 	deploymentsOpen: false
@@ -86,6 +90,15 @@ export function openContainersDialog() {
 
 export function closeContainersDialog() {
 	quickPanelsState.containersOpen = false;
+}
+
+export function openNetworkDialog(feature?: NetworkFeatureId) {
+	if (feature) networkStore.setActiveFeature(feature);
+	quickPanelsState.networkOpen = true;
+}
+
+export function closeNetworkDialog() {
+	quickPanelsState.networkOpen = false;
 }
 
 export function openMemoryDialog() {

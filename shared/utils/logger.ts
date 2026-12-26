@@ -58,6 +58,7 @@ export type LogLabel =
 	| 'ssh'
 	| 'ports'
 	| 'containers'
+	| 'network'
 	| 'host'
 	
 	// User
