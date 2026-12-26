@@ -29,6 +29,11 @@ const TOOL_UNION = t.Union([
 	t.Literal('cline'),
 	t.Literal('grok-build'),
 	t.Literal('chrome'),
+	t.Literal('mobile-java'),
+	t.Literal('mobile-android-cli'),
+	t.Literal('mobile-android-sdk'),
+	t.Literal('mobile-fvm'),
+	t.Literal('mobile-flutter-version'),
 ]);
 
 const STATUS_UNION = t.Union([
@@ -41,7 +46,11 @@ const STATUS_UNION = t.Union([
 export const stackInstallHandler = createRouter()
 
 	.http('stack:install-start', {
-		data: t.Object({ tool: TOOL_UNION }),
+		data: t.Object({
+			tool: TOOL_UNION,
+			acceptLicenses: t.Optional(t.Boolean()),
+			flutterVersion: t.Optional(t.String({ minLength: 1, maxLength: 80 }))
+		}),
 		response: t.Object({
 			sessionId: t.String(),
 			tool: TOOL_UNION,
@@ -51,7 +60,10 @@ export const stackInstallHandler = createRouter()
 	}, async ({ data }) => {
 		debug.log('path', `install-start requested: tool=${data.tool}`);
 		try {
-			const session = await startInstall(data.tool);
+			if (data.tool === 'mobile-android-sdk' && data.acceptLicenses !== true) {
+				throw new Error('Accept the Android SDK licenses before installing packages.');
+			}
+			const session = await startInstall(data.tool, { acceptLicenses: data.acceptLicenses, flutterVersion: data.flutterVersion });
 			return {
 				sessionId: session.id,
 				tool: data.tool,

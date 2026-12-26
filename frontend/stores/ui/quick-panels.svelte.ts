@@ -20,6 +20,7 @@ interface QuickPanelsState {
 	memoryOpen: boolean;
 	notesOpen: boolean;
 	deploymentsOpen: boolean;
+	mobileDevOpen: boolean;
 }
 
 export const quickPanelsState = $state<QuickPanelsState>({
@@ -33,7 +34,8 @@ export const quickPanelsState = $state<QuickPanelsState>({
 	networkOpen: false,
 	memoryOpen: false,
 	notesOpen: false,
-	deploymentsOpen: false
+	deploymentsOpen: false,
+	mobileDevOpen: false
 });
 
 export function openNewProjectDialog() {
@@ -123,4 +125,12 @@ export function openDeploymentsDialog() {
 
 export function closeDeploymentsDialog() {
 	quickPanelsState.deploymentsOpen = false;
+}
+
+export function openMobileDevDialog() {
+	quickPanelsState.mobileDevOpen = true;
+}
+
+export function closeMobileDevDialog() {
+	quickPanelsState.mobileDevOpen = false;
 }

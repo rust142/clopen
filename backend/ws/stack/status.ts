@@ -25,6 +25,11 @@ const TOOL_UNION = t.Union([
 	t.Literal('cline'),
 	t.Literal('grok-build'),
 	t.Literal('chrome'),
+	t.Literal('mobile-java'),
+	t.Literal('mobile-android-cli'),
+	t.Literal('mobile-android-sdk'),
+	t.Literal('mobile-fvm'),
+	t.Literal('mobile-flutter-version'),
 ]);
 
 const RECIPE_SCHEMA = t.Object({

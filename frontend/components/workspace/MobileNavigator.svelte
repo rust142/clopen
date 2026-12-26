@@ -24,6 +24,7 @@
 	import MemoryModal from '$frontend/components/memory/MemoryModal.svelte';
 	import NotesModal from '$frontend/components/notes/NotesModal.svelte';
 	import DeploymentsModal from '$frontend/components/deployments/DeploymentsModal.svelte';
+	import MobileDevModal from '$frontend/components/mobile-dev/MobileDevModal.svelte';
 	import SettingButton from '$frontend/components/settings/SettingButton.svelte';
 	import type { Project } from '$shared/types/database/schema';
 	import FolderBrowser from '$frontend/components/common/form/FolderBrowser.svelte';
@@ -68,7 +69,9 @@
 		openNotesDialog,
 		closeNotesDialog,
 		openDeploymentsDialog,
-		closeDeploymentsDialog
+		closeDeploymentsDialog,
+		openMobileDevDialog,
+		closeMobileDevDialog
 	} from '$frontend/stores/ui/quick-panels.svelte';
 	import { openCommandPalette } from '$frontend/stores/ui/command-palette.svelte';
 	import {
@@ -405,6 +408,7 @@
 					onMemory={openMemoryDialog}
 					onNotes={openNotesDialog}
 					onDeployments={() => openDeploymentsDialog()}
+					onMobileDev={openMobileDevDialog}
 		/>
 
 		<!-- Quick Search Button -->
@@ -865,6 +869,7 @@
 	bind:isOpen={quickPanelsState.deploymentsOpen}
 	onClose={closeDeploymentsDialog}
 />
+<MobileDevModal bind:isOpen={quickPanelsState.mobileDevOpen} onClose={closeMobileDevDialog} />
 
 <ProjectInfoModal
 	bind:isOpen={showProjectInfo}

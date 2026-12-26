@@ -51,6 +51,7 @@ import { worktreesRouter } from './worktrees';
 import { notesRouter } from './notes';
 import { gitHostingRouter } from './git-hosting';
 import { deploymentsRouter } from './deployments';
+import { mobileDevRouter } from './mobile-dev';
 import { chatAppsRouter } from './chat-apps';
 import { mentionsRouter } from './mentions';
 import { previewPackRouter } from './preview-pack';
@@ -148,6 +149,7 @@ export const wsRouter = createRouter()
 
 	// Deployments surface — builds, logs and what is live, for the current project
 	.merge(deploymentsRouter)
+	.merge(mobileDevRouter)
 
 	// Notification channels — pairing a chat with a connected bot, per user
 	.merge(chatAppsRouter)

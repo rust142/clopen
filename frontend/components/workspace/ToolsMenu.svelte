@@ -9,6 +9,8 @@
 	import { sshClientStore } from '$frontend/stores/features/ssh-client.svelte';
 	import { portsStore } from '$frontend/stores/features/ports.svelte';
 	import { containersStore } from '$frontend/stores/features/containers.svelte';
+	import { mobileDevState } from '$frontend/stores/features/mobile-dev.svelte';
+	import ws from '$frontend/utils/ws';
 	import type { IconName } from '$shared/types/ui/icons';
 
 	interface Props {
@@ -24,6 +26,7 @@
 		onMemory: () => void;
 		onNotes: () => void;
 		onDeployments: () => void;
+		onMobileDev: () => void;
 	}
 
 	const {
@@ -38,7 +41,8 @@
 		onNetwork,
 		onMemory,
 		onNotes,
-		onDeployments
+		onDeployments,
+		onMobileDev
 	}: Props = $props();
 
 	let isOpen = $state(false);
@@ -49,6 +53,7 @@
 	const sshCount = $derived(sshClientStore.liveCount);
 	const portsCount = $derived(portsStore.liveCount);
 	const containersCount = $derived(containersStore.liveCount);
+	const mobileDevAccentActive = $derived(mobileDevState.emulatorRunning);
 	// A single dot on the trigger signals "something under here is active".
 	const hasActivity = $derived(
 		remoteCount > 0 ||
@@ -66,6 +71,7 @@
 		onClick: () => void;
 		count: number;
 		accent: string;
+		accentWhenActive?: boolean;
 	}
 
 	interface ToolGroup {
@@ -140,6 +146,15 @@
 					// there is nothing to count.
 					count: 0,
 					accent: 'text-cyan-600 dark:text-cyan-400'
+				},
+				{
+					label: 'Mobile Dev',
+					description: 'Inspect the Android toolchain and launch an emulator',
+					icon: 'lucide:smartphone',
+					onClick: onMobileDev,
+					count: 0,
+					accent: 'text-violet-600 dark:text-violet-400',
+					accentWhenActive: mobileDevAccentActive
 				}
 			]
 		},
@@ -180,6 +195,16 @@
 
 	function toggleMenu() {
 		isOpen = !isOpen;
+		if (isOpen) void refreshMobileDevActivity();
+	}
+
+	async function refreshMobileDevActivity(): Promise<void> {
+		try {
+			const status = await ws.http('mobile-dev:emulator-running', {});
+			mobileDevState.emulatorRunning = status.running;
+		} catch {
+			// Keep the last known activity state if the mobile probe is unavailable.
+		}
 	}
 
 	function select(item: ToolItem) {
@@ -265,7 +290,7 @@
 								title={item.description}
 							>
 								<div class="relative">
-									<Icon name={item.icon} class="w-5 h-5 {item.count > 0 ? item.accent : 'text-slate-500 dark:text-slate-400'}" />
+									<Icon name={item.icon} class="w-5 h-5 {item.count > 0 || item.accentWhenActive ? item.accent : 'text-slate-500 dark:text-slate-400'}" />
 									{#if item.count > 0}
 										<span
 											class="absolute -top-1.5 -right-2.5 px-1 min-w-3.5 h-3.5 rounded-full bg-slate-100 dark:bg-slate-700 text-[10px] leading-[14px] font-semibold text-center {item.accent}"
