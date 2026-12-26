@@ -16,6 +16,7 @@
 	import IpCheckPanel from './IpCheckPanel.svelte';
 	import ArpPanel from './ArpPanel.svelte';
 	import WhoisPanel from './WhoisPanel.svelte';
+	import PingPanel from './PingPanel.svelte';
 	import { NETWORK_GROUPS } from './features';
 	import { networkStore } from '$frontend/stores/features/network.svelte';
 
@@ -176,6 +177,8 @@
 					<ArpPanel />
 				{:else if networkStore.activeFeature === 'whois'}
 					<WhoisPanel />
+				{:else if networkStore.activeFeature === 'ping'}
+					<PingPanel />
 				{/if}
 			</div>
 		</div>

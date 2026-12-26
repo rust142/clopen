@@ -20,6 +20,7 @@ import { lookupRecords } from './dns';
 import { checkHttp } from './http';
 import { checkLanIps, detectLanSegments } from './ip';
 import { checkNeighbours } from './neighbours';
+import { checkPing } from './ping';
 import { checkPorts } from './scan';
 import { checkWhois } from './whois';
 
@@ -120,4 +121,9 @@ export const networkRouter = createRouter()
 		'network:check-whois',
 		{ data: t.Object({ query: t.String({ minLength: 1, maxLength: 512 }) }), response: t.Any() },
 		async ({ data }) => ({ report: await checkWhois(data.query), error: null })
+	)
+	.http(
+		'network:check-ping',
+		{ data: t.Object({ target: targetField }), response: t.Any() },
+		async ({ data }) => ({ report: await checkPing(data.target), error: null })
 	);

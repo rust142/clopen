@@ -1,5 +1,21 @@
 import { describe, expect, test } from 'bun:test';
+import { parsePingRtt } from './ping';
 import { parseWhoisQuery, summarizeRdap } from './whois';
+
+describe('parsePingRtt', () => {
+	test('reads the BSD/Linux reply time', () => {
+		expect(parsePingRtt('64 bytes from 1.1.1.1: icmp_seq=0 ttl=57 time=12.34 ms')).toBe(12.3);
+	});
+
+	test('reads the Windows reply time, including a sub-millisecond one', () => {
+		expect(parsePingRtt('Reply from 1.1.1.1: bytes=32 time=9ms TTL=57')).toBe(9);
+		expect(parsePingRtt('Reply from 1.1.1.1: bytes=32 time<1ms TTL=57')).toBe(1);
+	});
+
+	test('returns null when the output carries no timing', () => {
+		expect(parsePingRtt('Request timed out.')).toBeNull();
+	});
+});
 
 describe('parseWhoisQuery', () => {
 	test('accepts a domain, a URL and a trailing dot', () => {

@@ -46,6 +46,13 @@ export const NETWORK_GROUPS: NetworkFeatureGroup[] = [
 				description: 'Which ports on a host accept a connect',
 				icon: 'lucide:scan-line',
 				keywords: ['nmap', 'scan', 'tcp', 'connect']
+			},
+			{
+				id: 'ping',
+				label: 'Ping monitor',
+				description: 'Continuous reachability and latency history',
+				icon: 'lucide:activity',
+				keywords: ['latency', 'icmp', 'echo', 'uptime']
 			}
 		]
 	},
