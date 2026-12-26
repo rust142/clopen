@@ -22,7 +22,7 @@ import { networkInterfaces } from 'node:os';
 import type { IpUsage, LanIpEntry, LanIpScanReport, LanSegment } from '$shared/types/network';
 import { intToIpv4, ipv4ToInt } from '$shared/utils/ip-spec';
 import { lookupVendor } from './oui';
-import { tcpConnectMs, withTimeout } from './probe';
+import { captureCommand, tcpConnectMs, withTimeout } from './probe';
 
 /** Addresses probed at once: wide enough to finish a /24, narrow enough to behave. */
 const CONCURRENCY = 48;
@@ -32,6 +32,9 @@ const PING_TIMEOUT_MS = 1000;
 
 /** Slack before the ping process itself is killed. */
 const PING_GRACE_MS = 500;
+
+/** Prevent a noisy VPN route table from filling the LAN picker. */
+const MAX_ROUTED_SEGMENTS = 32;
 
 /** Shorter than a port scan dial: a live host on the LAN refuses instantly. */
 const TCP_PROBE_TIMEOUT_MS = 1200;
@@ -214,18 +217,18 @@ async function probeTcp(
 }
 
 /**
- * The networks this machine is attached to, physical first — a tunnel's range
- * is not the LAN the user is asking about, so it is offered but not led with.
+ * Interfaces first, then small private routes known by the OS. A default route
+ * cannot tell us which networks sit behind a router; only explicit routes count.
  */
-export function detectLanSegments(): LanSegment[] {
+export async function detectLanSegments(): Promise<LanSegment[]> {
 	const segments: LanSegment[] = [];
 	const seen = new Set<string>();
-	const ordered = collectedSegments().sort(
+	const local = collectedSegments().sort(
 		(a, b) =>
 			Number(isVirtualInterface(a.name)) - Number(isVirtualInterface(b.name)) ||
 			a.name.localeCompare(b.name)
 	);
-	for (const segment of ordered) {
+	for (const segment of local) {
 		const cidr = scanCidrFor(segment.address, segment.network, segment.prefix);
 		if (seen.has(cidr)) continue;
 		seen.add(cidr);
@@ -233,10 +236,148 @@ export function detectLanSegments(): LanSegment[] {
 			name: segment.name,
 			address: segment.address,
 			netmask: segment.netmask,
-			cidr
+			cidr,
+			source: 'interface',
+			nextHop: null
+		});
+	}
+
+	for (const route of await readRoutedNetworks()) {
+		if (seen.has(route.cidr) || segments.length >= local.length + MAX_ROUTED_SEGMENTS) continue;
+		seen.add(route.cidr);
+		const iface = local.find((segment) => segment.name === route.interfaceName);
+		segments.push({
+			name: route.interfaceName ?? 'Routed subnet',
+			address: route.sourceAddress ?? iface?.address ?? '',
+			netmask: maskForPrefix(route.prefix),
+			cidr: route.cidr,
+			source: 'route',
+			nextHop: route.nextHop
 		});
 	}
 	return segments;
+}
+
+interface RoutedNetwork {
+	cidr: string;
+	prefix: number;
+	nextHop: string | null;
+	interfaceName: string | null;
+	sourceAddress: string | null;
+}
+
+/** Parse only small RFC1918 routes that fit one IP scan. */
+export function parseRoutedNetworks(output: string, platform: string): RoutedNetwork[] {
+	const routes = new Map<string, RoutedNetwork>();
+	const add = (
+		destination: string,
+		netmask: string | null,
+		nextHop: string | null,
+		interfaceName: string | null,
+		sourceAddress: string | null
+	): void => {
+		const parsed = parseRouteCidr(destination, netmask);
+		if (!parsed || parsed.prefix < 24 || parsed.prefix > 31 || !isPrivateIpv4(parsed.network)) return;
+		if (!routes.has(parsed.cidr)) {
+			routes.set(parsed.cidr, {
+				cidr: parsed.cidr,
+				prefix: parsed.prefix,
+				nextHop: validIpv4(nextHop) ? nextHop : null,
+				interfaceName,
+				sourceAddress: validIpv4(sourceAddress) ? sourceAddress : null
+			});
+		}
+	};
+
+	if (platform === 'win32') {
+		const row = /^\s*(\d{1,3}(?:\.\d{1,3}){3})\s+(\d{1,3}(?:\.\d{1,3}){3})\s+(\S+)\s+(\d{1,3}(?:\.\d{1,3}){3})\s+\d+\s*$/gm;
+		for (const match of output.matchAll(row)) add(match[1], match[2], match[3], null, match[4]);
+	} else {
+		for (const line of output.split('\n')) {
+			const columns = line.trim().split(/\s+/);
+			const destination = columns[0];
+			if (!destination || destination === 'default' || destination === 'Destination') continue;
+
+			if (platform === 'linux') {
+				const nextHop = /\bvia\s+(\S+)/.exec(line)?.[1] ?? null;
+				const interfaceName = /\bdev\s+(\S+)/.exec(line)?.[1] ?? null;
+				const sourceAddress = /\bsrc\s+(\S+)/.exec(line)?.[1] ?? null;
+				add(destination, null, nextHop, interfaceName, sourceAddress);
+			} else if (platform === 'darwin') {
+				add(destination, null, columns[1] ?? null, columns[3] ?? null, null);
+			}
+		}
+	}
+
+	return [...routes.values()].slice(0, MAX_ROUTED_SEGMENTS);
+}
+
+function parseRouteCidr(destination: string, netmask: string | null): {
+	cidr: string;
+	network: number;
+	prefix: number;
+} | null {
+	const [rawAddress, rawPrefix] = destination.split('/');
+	const address = expandIpv4(rawAddress);
+	if (!address) return null;
+	const value = ipv4ToInt(address);
+	if (value === null) return null;
+
+	const prefix = netmask
+		? prefixFromMask(ipv4ToInt(netmask))
+		: rawPrefix
+			? Number(rawPrefix)
+			: rawAddress.split('.').length * 8;
+	if (prefix === null || !Number.isInteger(prefix) || prefix < 0 || prefix > 32) return null;
+	const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
+	const network = (value & mask) >>> 0;
+	return { cidr: `${intToIpv4(network)}/${prefix}`, network, prefix };
+}
+
+/** BSD route tables print network destinations with trailing zero octets omitted. */
+function expandIpv4(value: string): string | null {
+	const parts = value.split('.');
+	if (parts.length < 1 || parts.length > 4) return null;
+	const octets = parts.map(Number);
+	if (octets.some((octet) => !Number.isInteger(octet) || octet < 0 || octet > 255)) return null;
+	while (octets.length < 4) octets.push(0);
+	return octets.join('.');
+}
+
+function prefixFromMask(mask: number | null): number | null {
+	if (mask === null) return null;
+	const bits = (mask >>> 0).toString(2).padStart(32, '0');
+	if (!/^1*0*$/.test(bits)) return null;
+	return bits.indexOf('0') === -1 ? 32 : bits.indexOf('0');
+}
+
+function isPrivateIpv4(value: number): boolean {
+	const first = (value >>> 24) & 0xff;
+	const second = (value >>> 16) & 0xff;
+	return first === 10 || (first === 172 && second >= 16 && second <= 31) || (first === 192 && second === 168);
+}
+
+function validIpv4(value: string | null): value is string {
+	return value !== null && ipv4ToInt(value) !== null;
+}
+
+function maskForPrefix(prefix: number): string {
+	return intToIpv4((0xffffffff << (32 - prefix)) >>> 0);
+}
+
+async function readRoutedNetworks(): Promise<RoutedNetwork[]> {
+	const argv =
+		process.platform === 'win32'
+			? ['route', 'print', '-4']
+			: process.platform === 'darwin'
+				? ['netstat', '-rn', '-f', 'inet']
+				: ['ip', '-4', 'route', 'show', 'table', 'main'];
+	try {
+		const result = await captureCommand(argv, 1500);
+		return result.timedOut ? [] : parseRoutedNetworks(result.output, process.platform);
+	} catch {
+		return [];
+	}
 }
 
 /**

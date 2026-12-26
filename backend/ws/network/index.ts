@@ -129,7 +129,7 @@ export const networkRouter = createRouter()
 	.http(
 		'network:detect-lan',
 		{ response: t.Any() },
-		async () => ({ segments: detectLanSegments(), error: null })
+		async () => ({ segments: await detectLanSegments(), error: null })
 	)
 	.http(
 		'network:check-ip',

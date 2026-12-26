@@ -163,14 +163,16 @@ export interface LanIpScanReport {
 	error: string | null;
 }
 
-/** One network this machine is attached to — the starting point for a scan. */
+/** One attached or explicitly routed network the machine can scan. */
 export interface LanSegment {
 	name: string;
-	/** This machine's address on that segment. */
+	/** This machine's source address or route interface address. */
 	address: string;
 	netmask: string;
 	/** `192.168.0.0/24` — ready to feed straight back into a check. */
 	cidr: string;
+	source: 'interface' | 'route';
+	nextHop: string | null;
 }
 
 /** One address this machine has an ARP/neighbour entry for. */

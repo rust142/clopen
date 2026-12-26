@@ -1,11 +1,9 @@
 <!--
 	LAN IP check — which addresses are taken, and which are free?
 
-	Opens onto the local networks this machine can see: each one is detected
-	from its interfaces and swept straight away, so the list appears without
-	typing anything. Selecting another detected network rescans it; a manual
-	address, range or CIDR block stays available for a segment the machine is
-	not attached to.
+	Opens onto local networks and small private routes listed by the OS. A
+	manual address, range or CIDR stays available when the route table has no
+	entry for a remote building.
 
 	Answers are split by what they prove: addresses that answered (with the
 	evidence and MAC that answered), addresses nothing could be said about, and
@@ -22,19 +20,43 @@
 	const inUse = $derived(report?.entries.filter((entry) => entry.usage === 'in-use') ?? []);
 	const unknown = $derived(report?.entries.filter((entry) => entry.usage === 'unknown') ?? []);
 	const free = $derived(report?.entries.filter((entry) => entry.usage === 'free') ?? []);
+	let remoteScanOpen = $state(false);
 
 	onMount(() => {
 		void store.ensureStarted();
 	});
+
+	function toggleRemoteScan(): void {
+		if (!remoteScanOpen) store.spec = '';
+		remoteScanOpen = !remoteScanOpen;
+	}
 </script>
 
-<NetworkBar
-	bind:value={store.spec}
-	placeholder="Or type 192.168.1.50, 192.168.1.0/24, 10.0.0.10-10.0.0.40"
-	actionLabel="Check"
-	isRunning={store.isBusy}
-	onSubmit={() => void store.run()}
-/>
+<div class="flex items-center justify-end px-3 py-2 shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+	<button
+		type="button"
+		class="flex items-center gap-1.5 h-7 px-2 rounded-md bg-transparent border-none text-xs font-medium text-violet-600 dark:text-violet-400 cursor-pointer transition-colors hover:bg-violet-500/10 disabled:opacity-50 disabled:cursor-default"
+		onclick={toggleRemoteScan}
+		disabled={store.isBusy}
+		aria-expanded={remoteScanOpen}
+	>
+		<Icon name={remoteScanOpen ? 'lucide:x' : 'lucide:route'} class="w-3.5 h-3.5" />
+		{remoteScanOpen ? 'Close remote scan' : 'Scan another subnet'}
+	</button>
+</div>
+
+{#if remoteScanOpen}
+	<NetworkBar
+		bind:value={store.spec}
+		placeholder="CIDR or range, e.g. 10.20.30.0/24"
+		actionLabel="Scan"
+		isRunning={store.isBusy}
+		onSubmit={() => void store.run()}
+	/>
+	<p class="px-3 py-2 text-[11px] text-slate-500 dark:text-slate-400 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+		Enter a CIDR or range, up to 256 addresses. If results stay unknown, verify the route and check the gateway or switch MAC table; firewalls may filter probes.
+	</p>
+{/if}
 
 <div class="flex-1 min-h-0 overflow-y-auto bg-slate-50 dark:bg-slate-950">
 	<div class="flex flex-col gap-3 p-3">
@@ -49,7 +71,7 @@
 
 		{#if store.segments.length || store.isBusy}
 			<div class="flex flex-wrap items-center gap-1.5 px-1">
-				<span class="text-[11px] text-slate-500 dark:text-slate-400 shrink-0">LAN</span>
+				<span class="text-[11px] text-slate-500 dark:text-slate-400 shrink-0">Networks</span>
 				{#each store.segments as segment (segment.cidr)}
 					{@const active = report?.spec === segment.cidr}
 					<button
@@ -60,9 +82,17 @@
 							: 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-violet-500/10 hover:text-violet-600 dark:hover:text-violet-400'}"
 						onclick={() => store.scan(segment.cidr)}
 						disabled={store.isBusy}
-						title="{segment.name} · {segment.address} · {segment.netmask}"
+						title={segment.source === 'route'
+							? `Routed subnet ${segment.cidr}${segment.nextHop ? ` via ${segment.nextHop}` : ''}`
+							: `${segment.name} · ${segment.address} · ${segment.netmask}`}
 					>
-						<Icon name="lucide:ethernet-port" class="w-3 h-3 shrink-0" />
+						<Icon
+							name={segment.source === 'route' ? 'lucide:route' : 'lucide:ethernet-port'}
+							class="w-3 h-3 shrink-0"
+						/>
+						{#if segment.source === 'route'}
+							<span class="font-sans text-[9px] uppercase tracking-wide text-slate-400">route</span>
+						{/if}
 						{segment.cidr}
 					</button>
 				{/each}
@@ -102,8 +132,8 @@
 					Behind a router: only a reply counts, and silence stays unknown.
 				</p>
 				<p class="text-[11px] text-slate-400 dark:text-slate-500 max-w-xs">
-					Type <code class="font-mono">192.168.1.0/24</code> or
-					<code class="font-mono">10.0.0.10-10.0.0.40</code>, up to 256 addresses.
+					Choose <span class="font-medium text-slate-500 dark:text-slate-400">Scan another subnet</span>
+					to enter a remote CIDR or IP range, up to 256 addresses.
 				</p>
 			</div>
 		{:else}
@@ -126,6 +156,17 @@
 				<span class="shrink-0">·</span>
 				<span class="shrink-0">{report.ms} ms</span>
 			</div>
+			{#if unknown.length}
+				<div
+					role="status"
+					class="flex items-start gap-2 px-3 py-2 rounded-lg bg-amber-500/10 text-xs text-amber-700 dark:text-amber-300"
+				>
+					<Icon name="lucide:info" class="w-3.5 h-3.5 shrink-0 mt-0.5" />
+					<span class="min-w-0 break-words">
+						No probe confirmed {unknown.length} address{unknown.length === 1 ? '' : 'es'}. Check the CIDR and route, then verify with the gateway or switch MAC table. Firewalls may filter ICMP/TCP.
+					</span>
+				</div>
+			{/if}
 
 			<section
 				class="flex flex-col gap-2 p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
@@ -194,8 +235,8 @@
 						Unknown ({unknown.length})
 					</summary>
 					<p class="pt-2 text-[11px] text-slate-500 dark:text-slate-400">
-						Silent behind a firewall or a router — a reply would prove the address is taken, and
-						silence here proves nothing. Check the device or the switch's MAC table.
+						No response means the address status is unknown: it may be unused, offline, or filtering probes.
+						Check the gateway or switch MAC table to confirm.
 					</p>
 					<div class="flex flex-wrap gap-1 pt-1">
 						{#each unknown as entry (entry.ip)}
