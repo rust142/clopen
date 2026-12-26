@@ -23,6 +23,25 @@ export interface DnsRecordsReport {
 	error: string | null;
 }
 
+/** Best-effort CDN match from the CNAME chain, with the name that matched. */
+export interface DnsCdnHint {
+	provider: string;
+	evidence: string;
+}
+
+/** Every common record in one run, plus the alias chain and a CDN hint. */
+export interface DnsResolveReport {
+	host: string;
+	/** Resolved A and AAAA addresses, v4 first. */
+	addresses: string[];
+	/** Empty when the host is not an alias; otherwise starts with the host. */
+	cnameChain: string[];
+	cdn: DnsCdnHint | null;
+	records: DnsRecord[];
+	ms: number;
+	error: string | null;
+}
+
 /** One request in a redirect chain, kept so the hops are visible, not implied. */
 export interface HttpHop {
 	url: string;

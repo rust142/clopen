@@ -16,7 +16,7 @@ import { parsePortSpec } from '$shared/utils/port-spec';
 import { parseIpSpec } from '$shared/utils/ip-spec';
 import type { AutoScheme, NetworkReport } from '$shared/types/network';
 import { checkDns, checkReach, checkTls, detectWebPort } from './check';
-import { lookupRecords } from './dns';
+import { lookupRecords, resolveAll } from './dns';
 import { checkHttp } from './http';
 import { checkInterfaces } from './interfaces';
 import { checkLanIps, detectLanSegments } from './ip';
@@ -93,6 +93,15 @@ export const networkRouter = createRouter()
 			const parsed = parseNetworkTarget(data.target);
 			if (!parsed.ok) return { report: null, error: parsed.error };
 			return { report: await lookupRecords(parsed.host, data.type), error: null };
+		}
+	)
+	.http(
+		'network:resolve-dns',
+		{ data: t.Object({ target: targetField }), response: t.Any() },
+		async ({ data }) => {
+			const parsed = parseNetworkTarget(data.target);
+			if (!parsed.ok) return { report: null, error: parsed.error };
+			return { report: await resolveAll(parsed.host), error: null };
 		}
 	)
 	.http(

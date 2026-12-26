@@ -7,13 +7,20 @@
 
 import { debug } from '$shared/utils/logger';
 import ws from '$frontend/utils/ws';
-import type { DnsRecordType, DnsRecordsReport } from '$shared/types/network';
+import type {
+	DnsRecordType,
+	DnsRecordsReport,
+	DnsResolveReport
+} from '$shared/types/network';
+
+export type DnsLookupType = DnsRecordType | 'ALL';
 
 interface NetworkDnsState {
 	target: string;
-	type: DnsRecordType;
+	type: DnsLookupType;
 	isRunning: boolean;
 	report: DnsRecordsReport | null;
+	resolveReport: DnsResolveReport | null;
 	error: string | null;
 }
 
@@ -22,6 +29,7 @@ const state = $state<NetworkDnsState>({
 	type: 'A',
 	isRunning: false,
 	report: null,
+	resolveReport: null,
 	error: null
 });
 
@@ -35,10 +43,10 @@ export const networkDnsStore = {
 	set target(value: string) {
 		state.target = value;
 	},
-	get type(): DnsRecordType {
+	get type(): DnsLookupType {
 		return state.type;
 	},
-	set type(value: DnsRecordType) {
+	set type(value: DnsLookupType) {
 		state.type = value;
 	},
 	get isRunning(): boolean {
@@ -46,6 +54,9 @@ export const networkDnsStore = {
 	},
 	get report(): DnsRecordsReport | null {
 		return state.report;
+	},
+	get resolveReport(): DnsResolveReport | null {
+		return state.resolveReport;
 	},
 	get error(): string | null {
 		return state.error;
@@ -57,13 +68,29 @@ export const networkDnsStore = {
 		state.isRunning = true;
 		state.error = null;
 		try {
-			const response = (await ws.http(
-				'network:check-dns',
-				{ target, type: state.type },
-				REQUEST_TIMEOUT_MS
-			)) as { report: DnsRecordsReport | null; error: string | null };
-			if (response?.report) state.report = response.report;
-			state.error = response?.error ?? null;
+			if (state.type === 'ALL') {
+				const response = (await ws.http(
+					'network:resolve-dns',
+					{ target },
+					REQUEST_TIMEOUT_MS
+				)) as { report: DnsResolveReport | null; error: string | null };
+				if (response?.report) {
+					state.resolveReport = response.report;
+					state.report = null;
+				}
+				state.error = response?.error ?? null;
+			} else {
+				const response = (await ws.http(
+					'network:check-dns',
+					{ target, type: state.type },
+					REQUEST_TIMEOUT_MS
+				)) as { report: DnsRecordsReport | null; error: string | null };
+				if (response?.report) {
+					state.report = response.report;
+					state.resolveReport = null;
+				}
+				state.error = response?.error ?? null;
+			}
 		} catch (error) {
 			debug.warn('network', 'DNS lookup failed:', error);
 			state.error = error instanceof Error ? error.message : String(error);
