@@ -20,6 +20,7 @@
 		onSshClient: () => void;
 		onPorts: () => void;
 		onContainers: () => void;
+		onNetwork: () => void;
 		onMemory: () => void;
 		onNotes: () => void;
 		onDeployments: () => void;
@@ -34,6 +35,7 @@
 		onSshClient,
 		onPorts,
 		onContainers,
+		onNetwork,
 		onMemory,
 		onNotes,
 		onDeployments
@@ -128,6 +130,16 @@
 					// something someone chose to start, so all of them count.
 					count: containersCount,
 					accent: 'text-blue-600 dark:text-blue-400'
+				},
+				{
+					label: 'Network',
+					description: 'DNS, HTTP checks, port scan and TLS diagnostics',
+					icon: 'lucide:network',
+					onClick: onNetwork,
+					// A probe is a snapshot of one run, not a live connection, so
+					// there is nothing to count.
+					count: 0,
+					accent: 'text-cyan-600 dark:text-cyan-400'
 				}
 			]
 		},

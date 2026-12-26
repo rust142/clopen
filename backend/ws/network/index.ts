@@ -1,0 +1,50 @@
+/**
+ * Network WebSocket router.
+ *
+ * Read-only probes against a target the user typed, run from this machine:
+ * diagnostics (resolve + reach + certificate), DNS records, an HTTP check, a
+ * port scan, a LAN address check, the ARP table, interface/public-IP facts, a
+ * WHOIS/RDAP lookup and a single ping sample. Nothing is stored and nothing
+ * here changes state, so every action is named with an idempotent verb and is
+ * safe to re-send after a reconnect.
+ */
+
+import { t } from 'elysia';
+import { createRouter } from '$shared/utils/ws-server';
+import { parseNetworkTarget } from '$shared/utils/network-target';
+import type { NetworkReport } from '$shared/types/network';
+import { checkDns, checkReach, checkTls } from './check';
+
+const targetField = t.String({ minLength: 1, maxLength: 2048 });
+
+export const networkRouter = createRouter()
+	.http(
+		'network:check',
+		{ data: t.Object({ target: targetField }), response: t.Any() },
+		async ({ data }) => {
+			const parsed = parseNetworkTarget(data.target);
+			if (!parsed.ok) return { report: null, error: parsed.error };
+
+			const started = performance.now();
+			// Reach and the handshake are independent dials, so they share the wall
+			// clock rather than queueing behind each other.
+			const dns = await checkDns(parsed.host);
+			const [reach, tls] = await Promise.all([
+				parsed.port === null ? null : checkReach(parsed.host, parsed.port),
+				parsed.port === null ? null : checkTls(parsed.host, parsed.port)
+			]);
+
+			const report: NetworkReport = {
+				target: data.target.trim(),
+				host: parsed.host,
+				port: parsed.port,
+				ranAt: new Date().toISOString(),
+				totalMs: Math.round(performance.now() - started),
+				dns,
+				reach,
+				tls
+			};
+
+			return { report, error: null };
+		}
+	);

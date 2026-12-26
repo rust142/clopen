@@ -1,0 +1,38 @@
+/**
+ * The features inside the Network modal, grouped for the rail.
+ *
+ * Adding a tool to a group means adding one entry here plus its panel; the
+ * modal itself does not grow a branch per tool.
+ */
+
+import type { IconName } from '$shared/types/ui/icons';
+import type { NetworkFeatureId } from '$frontend/stores/features/network.svelte';
+
+export interface NetworkFeature {
+	id: NetworkFeatureId;
+	label: string;
+	description: string;
+	icon: IconName;
+	/** Extra words the rail search should match, beyond the label and description. */
+	keywords?: string[];
+}
+
+export interface NetworkFeatureGroup {
+	name: string;
+	features: NetworkFeature[];
+}
+
+export const NETWORK_GROUPS: NetworkFeatureGroup[] = [
+	{
+		name: 'Reachability',
+		features: [
+			{
+				id: 'diagnostics',
+				label: 'Diagnostics',
+				description: 'DNS, port reachability and TLS certificate',
+				icon: 'lucide:radar',
+				keywords: ['tls', 'ssl', 'certificate', 'cert', 'timeout', 'reachability']
+			}
+		]
+	}
+];

@@ -31,6 +31,7 @@
 	import SshClientModal from '$frontend/components/ssh-client/SshClientModal.svelte';
 	import PortsModal from '$frontend/components/ports/PortsModal.svelte';
 	import ContainersModal from '$frontend/components/containers/ContainersModal.svelte';
+	import NetworkModal from '$frontend/components/network/NetworkModal.svelte';
 	import MemoryModal from '$frontend/components/memory/MemoryModal.svelte';
 	import NotesModal from '$frontend/components/notes/NotesModal.svelte';
 	import DeploymentsModal from '$frontend/components/deployments/DeploymentsModal.svelte';
@@ -87,6 +88,8 @@
 		closeContainersDialog,
 		openContainersDialog,
 		closePortsDialog,
+		openNetworkDialog,
+		closeNetworkDialog,
 		openMemoryDialog,
 		closeMemoryDialog,
 		openNotesDialog,
@@ -794,6 +797,7 @@
 					onSshClient={openSshClientDialog}
 					onPorts={openPortsDialog}
 					onContainers={openContainersDialog}
+					onNetwork={openNetworkDialog}
 					onMemory={openMemoryDialog}
 					onNotes={openNotesDialog}
 					onDeployments={() => openDeploymentsDialog()}
@@ -891,6 +895,7 @@
 					onSshClient={openSshClientDialog}
 					onPorts={openPortsDialog}
 					onContainers={openContainersDialog}
+					onNetwork={openNetworkDialog}
 					onMemory={openMemoryDialog}
 					onNotes={openNotesDialog}
 					onDeployments={() => openDeploymentsDialog()}
@@ -1038,6 +1043,7 @@
 <SshClientModal bind:isOpen={quickPanelsState.sshClientOpen} onClose={closeSshClientDialog} />
 <PortsModal bind:isOpen={quickPanelsState.portsOpen} onClose={closePortsDialog} />
 <ContainersModal bind:isOpen={quickPanelsState.containersOpen} onClose={closeContainersDialog} />
+<NetworkModal bind:isOpen={quickPanelsState.networkOpen} onClose={closeNetworkDialog} />
 <MemoryModal bind:isOpen={quickPanelsState.memoryOpen} onClose={closeMemoryDialog} />
 <NotesModal bind:isOpen={quickPanelsState.notesOpen} onClose={closeNotesDialog} />
 <DeploymentsModal

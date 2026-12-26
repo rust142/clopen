@@ -36,6 +36,7 @@ import { sshRouter } from './ssh';
 import { sshKeysRouter } from './ssh-keys';
 import { portsRouter } from './ports';
 import { containersRouter } from './containers';
+import { networkRouter } from './network';
 import { mcpRouter } from './mcp';
 import { integrationsRouter } from './integrations';
 import { skillsRouter } from './skills';
@@ -111,6 +112,9 @@ export const wsRouter = createRouter()
 	.merge(sshKeysRouter)
 	.merge(portsRouter)
 	.merge(containersRouter)
+
+	// Network diagnostics (resolve, reach, certificate) — stateless probes
+	.merge(networkRouter)
 
 	// External MCP server management (install from the official registry)
 	.merge(mcpRouter)

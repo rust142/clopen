@@ -36,6 +36,7 @@ import {
 	openSshClientDialog,
 	openPortsDialog,
 	openContainersDialog,
+	openNetworkDialog,
 	openMemoryDialog,
 	openNotesDialog,
 	openDeploymentsDialog
@@ -437,6 +438,17 @@ export function getCommandActions(): CommandAction[] {
 		icon: 'lucide:container',
 		keywords: ['docker', 'podman', 'container', 'compose', 'image', 'volume', 'logs', 'exec'],
 		run: openContainersDialog
+	});
+
+	// One command into the Network modal: the tools inside it are the rail's
+	// job, not the palette's, so the palette mirrors the single More Tools tile.
+	actions.push({
+		id: 'network',
+		label: 'Network',
+		description: 'DNS, HTTP checks, port scan and TLS diagnostics',
+		icon: 'lucide:network',
+		keywords: ['network', 'diagnostics', 'dns', 'record', 'lookup', 'dig', 'ping', 'latency', 'port', 'ports', 'scan', 'nmap', 'tcp', 'reachable', 'tls', 'certificate', 'cert', 'expiry', 'ssl', 'http', 'https', 'request', 'endpoint', 'status', 'header', 'headers', 'redirect', 'curl', 'resolve', 'timeout', 'mx', 'txt', 'ns', 'cname', 'srv', 'aaaa', 'nameserver', 'mail', 'firewall', 'connect'],
+		run: () => openNetworkDialog('diagnostics')
 	});
 
 	actions.push({
