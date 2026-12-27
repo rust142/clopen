@@ -92,7 +92,8 @@ export const mobileDevRouter = createRouter()
 				projectName: t.String(),
 				isFlutterProject: t.Boolean(),
 				flutterConstraint: nullableString,
-				dartConstraint: nullableString
+				dartConstraint: nullableString,
+				makeTargets: t.Array(t.String())
 			})
 		},
 		async ({ data, conn }) => {
@@ -155,8 +156,18 @@ export const mobileDevRouter = createRouter()
 		'mobile-dev:run-start',
 		{
 			data: t.Union([
-				t.Object({ projectId: t.String({ minLength: 1, maxLength: 128 }), avdName: t.String({ minLength: 1, maxLength: 128 }) }),
-				t.Object({ path: t.String({ minLength: 1, maxLength: 4096 }), avdName: t.String({ minLength: 1, maxLength: 128 }) })
+				t.Object({
+					projectId: t.String({ minLength: 1, maxLength: 128 }),
+					avdName: t.String({ minLength: 1, maxLength: 128 }),
+					runArguments: t.Optional(t.String({ maxLength: 2048 })),
+					makeTarget: t.Optional(t.String({ maxLength: 128 }))
+				}),
+				t.Object({
+					path: t.String({ minLength: 1, maxLength: 4096 }),
+					avdName: t.String({ minLength: 1, maxLength: 128 }),
+					runArguments: t.Optional(t.String({ maxLength: 2048 })),
+					makeTarget: t.Optional(t.String({ maxLength: 128 }))
+				})
 			]),
 			response: t.Object({ sessionId: t.String(), command: t.String() })
 		},
@@ -177,6 +188,8 @@ export const mobileDevRouter = createRouter()
 				projectId,
 				projectPath,
 				avdName: data.avdName,
+				runArguments: data.runArguments,
+				makeTarget: data.makeTarget,
 				connectionId,
 				userId: ws.getUserId(conn)
 			});

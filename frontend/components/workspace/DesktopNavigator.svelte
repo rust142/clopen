@@ -36,6 +36,7 @@
 	import NotesModal from '$frontend/components/notes/NotesModal.svelte';
 	import DeploymentsModal from '$frontend/components/deployments/DeploymentsModal.svelte';
 	import MobileDevModal from '$frontend/components/mobile-dev/MobileDevModal.svelte';
+	import FlutterRunDock from '$frontend/components/mobile-dev/FlutterRunDock.svelte';
 	import SettingButton from '$frontend/components/settings/SettingButton.svelte';
 	import ProjectInfoModal from '$frontend/components/workspace/ProjectInfoModal.svelte';
 	import { openProjectMenu } from '$frontend/services/project/project-menu';
@@ -1073,6 +1074,7 @@
 	onClose={closeDeploymentsDialog}
 />
 <MobileDevModal bind:isOpen={quickPanelsState.mobileDevOpen} onClose={closeMobileDevDialog} />
+<FlutterRunDock />
 
 <ProjectInfoModal
 	bind:isOpen={showProjectInfo}

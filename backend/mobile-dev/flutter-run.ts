@@ -7,6 +7,7 @@ import type { MobileDevInspection } from '$shared/types/mobile-dev';
 import { inspectMobileDev, getAndroidEmulatorTarget } from './service';
 import { getMobileInstallRoot } from './config';
 import { resolveFvmBinary } from './fvm';
+import { readMakefileTargets } from './project';
 import { resolveBinary } from '../utils/cli';
 
 const MAX_OUTPUT_CHUNKS = 1_000;
@@ -64,6 +65,58 @@ export function buildFlutterRunCommand(executable: string, args: string[], windo
 		return `& ${powerShellQuote(executable)} ${args.map(powerShellQuote).join(' ')}; $code = $LASTEXITCODE; exit $code`;
 	}
 	return `exec ${[executable, ...args].map(shellQuote).join(' ')}`;
+}
+
+export function parseFlutterRunArguments(input: string): string[] {
+	if (input.length > 2_048) throw new Error('Run arguments must be 2,048 characters or fewer.');
+	const args: string[] = [];
+	let token = '';
+	let quote: 'single' | 'double' | null = null;
+	let started = false;
+	for (let index = 0; index < input.length; index++) {
+		const char = input[index];
+		if (char === '\n' || char === '\r') throw new Error('Run arguments must stay on one line.');
+		if (char === '\\' && quote !== 'single') {
+			const next = input[index + 1];
+			if (next && (next === '\\' || next === '"' || next === "'" || /\s/.test(next))) {
+				token += next;
+				started = true;
+				index++;
+				continue;
+			}
+			token += char;
+			started = true;
+			continue;
+		}
+		if (quote) {
+			if ((quote === 'single' && char === "'") || (quote === 'double' && char === '"')) quote = null;
+			else token += char;
+			started = true;
+			continue;
+		}
+		if (char === "'" || char === '"') {
+			quote = char === "'" ? 'single' : 'double';
+			started = true;
+			continue;
+		}
+		if (/\s/.test(char)) {
+			if (started) {
+				args.push(token);
+				token = '';
+				started = false;
+			}
+			continue;
+		}
+		token += char;
+		started = true;
+	}
+	if (quote) throw new Error('Close the quote in Run arguments.');
+	if (started) args.push(token);
+	if (args.length > 64) throw new Error('Run arguments must contain 64 arguments or fewer.');
+	if (args.some((arg) => arg === '-d' || arg === '--device-id' || arg.startsWith('--device-id='))) {
+		throw new Error('Choose the target device from the AVD selector.');
+	}
+	return args;
 }
 
 function javaHome(inspection: MobileDevInspection): string | null {
@@ -143,6 +196,8 @@ export async function startFlutterRun(options: {
 	projectId: string | null;
 	projectPath: string;
 	avdName: string;
+	runArguments?: string;
+	makeTarget?: string;
 	connectionId: string;
 	userId: string | null;
 }): Promise<{ sessionId: string; command: string }> {
@@ -162,6 +217,8 @@ async function startFlutterCommand(action: FlutterCommandAction, options: {
 	projectId: string | null;
 	projectPath: string;
 	avdName?: string;
+	runArguments?: string;
+	makeTarget?: string;
 	connectionId: string;
 	userId: string | null;
 }): Promise<{ sessionId: string; command: string }> {
@@ -175,27 +232,56 @@ async function startFlutterCommand(action: FlutterCommandAction, options: {
 		if (action === 'run' && !avd?.ready) throw new Error('Start the selected emulator and wait until Android is ready.');
 		const fvmBinary = resolveFvmBinary();
 		const flutterBinary = resolveBinary('flutter');
-		const executable = fvmBinary ?? flutterBinary;
-		if (!executable) throw new Error('Install FVM or Flutter before running Flutter commands.');
-		const flutterArgs = action === 'run'
-			? ['run', '-d', avd!.serial]
-			: action === 'doctor'
-				? ['doctor', '-v']
-				: action === 'licenses'
-					? ['doctor', '--android-licenses']
-					: action === 'pub-get'
-						? ['pub', 'get']
-						: [action];
-		const args = fvmBinary ? ['flutter', ...flutterArgs] : flutterArgs;
-		const command = `${fvmBinary ? 'fvm' : 'flutter'} ${args.join(' ')}`;
+		const makeTarget = action === 'run' ? options.makeTarget?.trim() ?? '' : '';
+		const makeBinary = makeTarget
+			? ['make', 'gmake', 'mingw32-make']
+				.map((name) => resolveBinary(name))
+				.find((path): path is string => Boolean(path)) ?? null
+			: null;
+		const executable = makeTarget ? makeBinary : fvmBinary ?? flutterBinary;
+		if (makeTarget && !(await readMakefileTargets(options.projectPath)).includes(makeTarget)) {
+			throw new Error('Select a target listed in the project Makefile.');
+		}
+		if (!executable) {
+			throw new Error(
+				makeTarget ? 'Install make or choose Flutter Run.' : 'Install FVM or Flutter before running Flutter commands.'
+			);
+		}
+
+		let flutterArgs: string[];
+		switch (action) {
+			case 'run':
+				flutterArgs = makeTarget
+					? [makeTarget]
+					: ['run', '-d', avd!.serial, ...parseFlutterRunArguments(options.runArguments ?? '')];
+				break;
+			case 'doctor':
+				flutterArgs = ['doctor', '-v'];
+				break;
+			case 'licenses':
+				flutterArgs = ['doctor', '--android-licenses'];
+				break;
+			case 'pub-get':
+				flutterArgs = ['pub', 'get'];
+				break;
+			default:
+				flutterArgs = [action];
+		}
+
+		const args = fvmBinary && !makeTarget ? ['flutter', ...flutterArgs] : flutterArgs;
+		const command = makeTarget
+			? `make ${makeTarget}`
+			: `${fvmBinary ? 'fvm' : 'flutter'} ${args.join(' ')}`;
 		const id = crypto.randomUUID();
+		const inspection = await inspectMobileDev();
+		const environmentExecutable = fvmBinary ?? flutterBinary ?? executable;
 		const session = await manager.createSession({
 			sessionId: id,
 			namespace: `mobile-dev:${options.projectId ?? options.connectionId}`,
 			cwd: options.projectPath,
 			cols: 120,
 			rows: 32,
-			env: makeRunEnvironment(await inspectMobileDev(), executable, fvmBinary)
+			env: makeRunEnvironment(inspection, environmentExecutable, fvmBinary)
 		});
 		const record: FlutterRunSession = {
 			id,
