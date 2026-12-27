@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { parseAndroidDevices, parseAvds, parseEmulatorAvdName, parseToolVersion } from './service';
 import { parseFvmReleases, parseFvmVersions } from './fvm';
-import { parseFlutterPubspec } from './project';
+import { parseFlutterPubspec, parseMakefileTargets } from './project';
 import { buildPosixEnvironmentLines } from './environment';
-import { buildFlutterRunCommand } from './flutter-run';
+import { buildFlutterRunCommand, parseFlutterRunArguments } from './flutter-run';
 import { matchesFlutterVersionConstraint, recommendFlutterVersions } from '$shared/utils/flutter-version-constraint';
 
 describe('mobile development probes', () => {
@@ -42,6 +42,17 @@ describe('mobile development probes', () => {
 		expect(buildFlutterRunCommand("C:\\SDK user's\\fvm.exe", ['flutter', 'run', '-d', 'emulator-5554'], true)).toBe(
 			"& 'C:\\SDK user''s\\fvm.exe' 'flutter' 'run' '-d' 'emulator-5554'; $code = $LASTEXITCODE; exit $code"
 		);
+		expect(buildFlutterRunCommand('/usr/bin/make', ['run'], false)).toBe(
+			"exec '/usr/bin/make' 'run'"
+		);
+	});
+
+	test('parses editable Flutter run arguments without letting them replace the selected device', () => {
+		expect(parseFlutterRunArguments('--flavor staging --dart-define="API_URL=https://example.test/v1"')).toEqual([
+			'--flavor', 'staging', '--dart-define=API_URL=https://example.test/v1'
+		]);
+		expect(() => parseFlutterRunArguments('-d emulator-5554')).toThrow('Choose the target device from the AVD selector.');
+		expect(() => parseFlutterRunArguments('--dart-define="missing-close')).toThrow('Close the quote in Run arguments.');
 	});
 
 	test('extracts tool versions from command output', () => {
@@ -91,6 +102,19 @@ describe('mobile development probes', () => {
 			flutterConstraint: null,
 			dartConstraint: null
 		});
+	});
+
+	test('lists static Makefile targets and ignores assignments, recipes, and pattern rules', () => {
+		const makefile = [
+			'APP_NAME := sample',
+			'.PHONY: run android-build',
+			'run: deps',
+			'android-build package: run',
+			'run: other-dep',
+			'%.o: %.c',
+			'\techo recipe-target: ignored'
+		].join('\n');
+		expect(parseMakefileTargets(makefile)).toEqual(['run', 'android-build', 'package']);
 	});
 
 	test('matches common Dart version ranges and recommends newest compatible stable releases', () => {

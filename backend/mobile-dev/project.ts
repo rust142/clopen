@@ -3,6 +3,11 @@ import { join } from 'node:path';
 import type { MobileFlutterProjectScan } from '$shared/types/mobile-dev';
 
 const MAX_PUBSPEC_BYTES = 256 * 1024;
+const MAX_MAKEFILE_BYTES = 256 * 1024;
+const MAX_MAKEFILE_TARGETS = 500;
+const MAKEFILE_NAMES = ['GNUmakefile', 'makefile', 'Makefile'] as const;
+const MAKEFILE_TARGET_LINE = /^([A-Za-z0-9_./@+-]+(?:[ \t]+[A-Za-z0-9_./@+-]+)*)[ \t]*(::|:)(.*)$/;
+const MAKEFILE_ASSIGNMENT = /^\s*(?:=|\?=|\+=|!=)/;
 
 function parseScalar(value: string): string | null {
 	const withoutComment = value.replace(/\s+#.*$/, '').trim();
@@ -55,12 +60,43 @@ export function parseFlutterPubspec(source: string): Pick<MobileFlutterProjectSc
 	};
 }
 
+export function parseMakefileTargets(source: string): string[] {
+	const targets = new Set<string>();
+	for (const line of source.split(/\r?\n/)) {
+		if (!line || /^[\t ]/.test(line) || /^\s*#/.test(line)) continue;
+		const match = line.match(MAKEFILE_TARGET_LINE);
+		if (!match || MAKEFILE_ASSIGNMENT.test(match[3])) continue;
+		for (const target of match[1].split(/[ \t]+/)) {
+			if (target.startsWith('.') || target.includes('%')) continue;
+			targets.add(target);
+			if (targets.size >= MAX_MAKEFILE_TARGETS) return [...targets];
+		}
+	}
+	return [...targets];
+}
+
+export async function readMakefileTargets(root: string): Promise<string[]> {
+	for (const name of MAKEFILE_NAMES) {
+		const makefilePath = join(root, name);
+		try {
+			const info = await stat(makefilePath);
+			if (!info.isFile() || info.size > MAX_MAKEFILE_BYTES) return [];
+			return parseMakefileTargets(await readFile(makefilePath, 'utf8'));
+		} catch (error) {
+			if (error instanceof Error && 'code' in error && error.code === 'ENOENT') continue;
+			throw error;
+		}
+	}
+	return [];
+}
+
 export async function scanFlutterProject(
 	projectId: string | null,
 	projectName: string,
 	root: string
 ): Promise<MobileFlutterProjectScan> {
 	const pubspecPath = join(root, 'pubspec.yaml');
+	const makeTargets = await readMakefileTargets(root);
 	let source: string;
 	try {
 		const info = await stat(pubspecPath);
@@ -69,9 +105,9 @@ export async function scanFlutterProject(
 		source = await readFile(pubspecPath, 'utf8');
 	} catch (error) {
 		if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
-			return { projectId, projectName, isFlutterProject: false, flutterConstraint: null, dartConstraint: null };
+			return { projectId, projectName, isFlutterProject: false, flutterConstraint: null, dartConstraint: null, makeTargets };
 		}
 		throw error;
 	}
-	return { projectId, projectName, ...parseFlutterPubspec(source) };
+	return { projectId, projectName, ...parseFlutterPubspec(source), makeTargets };
 }

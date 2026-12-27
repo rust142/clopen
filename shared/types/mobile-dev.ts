@@ -45,6 +45,7 @@ export interface MobileFlutterProjectScan {
 	isFlutterProject: boolean;
 	flutterConstraint: string | null;
 	dartConstraint: string | null;
+	makeTargets: string[];
 }
 
 export interface MobileDevEnvironmentStatus {
