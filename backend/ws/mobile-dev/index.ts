@@ -7,7 +7,7 @@ import { scanFlutterProject } from '../../mobile-dev/project';
 import { getCurrentFlutterRun, getFlutterRunStatus, sendFlutterRunInput, startFlutterRun, startFlutterTool, stopFlutterRun } from '../../mobile-dev/flutter-run';
 import { addMobileDevEnvironment, inspectMobileDevEnvironment } from '../../mobile-dev/environment';
 import { setMobileInstallRoot } from '../../mobile-dev/config';
-import { inspectFvm, setFvmGlobalVersion } from '../../mobile-dev/fvm';
+import { inspectFvm, removeFvmVersion, setFvmGlobalVersion } from '../../mobile-dev/fvm';
 import { requireProjectWorkspace } from '../access';
 import { resolveFilePath } from '../files/path-access';
 import { ws } from '$backend/utils/ws';
@@ -97,6 +97,14 @@ export const mobileDevRouter = createRouter()
 			response: t.Object({ globalVersion: t.String() })
 		},
 		async ({ data }) => ({ globalVersion: await setFvmGlobalVersion(data.version) })
+	)
+	.http(
+		'mobile-dev:fvm-remove',
+		{
+			data: t.Object({ version: t.String({ minLength: 1, maxLength: 80 }) }),
+			response: t.Object({ removedVersion: t.String() })
+		},
+		async ({ data }) => ({ removedVersion: await removeFvmVersion(data.version) })
 	)
 	.http(
 		'mobile-dev:scan-project',

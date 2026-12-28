@@ -4,6 +4,7 @@
 	import { scale } from 'svelte/transition';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import PathBrowser from '$frontend/components/common/form/PathBrowser.svelte';
+	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
 	import ToolInstallCard from '$frontend/components/settings/stack/ToolInstallCard.svelte';
 	import ws from '$frontend/utils/ws';
@@ -83,6 +84,9 @@
 	let fvmReleasePickerRoot = $state<HTMLDivElement | null>(null);
 	let fvmReleaseInput = $state<HTMLInputElement | null>(null);
 	let selectedGlobalVersion = $state('');
+	let installedFlutterCardExpanded = $state(true);
+	let removeFlutterVersionConfirmOpen = $state(false);
+	let isRemovingFvmVersion = $state(false);
 	let isSwitchingFvmVersion = $state(false);
 	let fvmError = $state('');
 	let fvmInstallSessionId = $state<string | null>(null);
@@ -138,6 +142,9 @@
 		if (!query) return releases;
 		return releases.filter((release) => `${release.version} ${release.channel} ${release.releaseDate ?? ''}`.toLowerCase().includes(query));
 	});
+	const selectedInstalledFlutterVersion = $derived(
+		fvmState?.versions.find((version) => version.name === selectedGlobalVersion) ?? null
+	);
 	const projectConstraintSupported = $derived(
 		!projectScan?.flutterConstraint || matchesFlutterVersionConstraint('0.0.0', projectScan.flutterConstraint) !== null
 	);
@@ -580,7 +587,7 @@
 
 	async function installFlutterVersion(): Promise<void> {
 		const version = flutterVersionToInstall.trim();
-		if (!version || !fvmState?.installed || fvmInstallStatus === 'running') return;
+		if (!version || !fvmState?.installed || fvmInstallStatus === 'running' || isRemovingFvmVersion) return;
 		fvmReleaseMenuOpen = false;
 		fvmError = '';
 		fvmInstallLines = [];
@@ -607,8 +614,23 @@
 		}
 	}
 
+	async function uninstallInstalledFlutterVersion(): Promise<void> {
+		const version = selectedInstalledFlutterVersion?.name;
+		if (!version || isRemovingFvmVersion || isLoadingFvm || version === fvmState?.globalVersion) return;
+		isRemovingFvmVersion = true;
+		fvmError = '';
+		try {
+			await ws.http('mobile-dev:fvm-remove', { version });
+			await refreshFvm();
+		} catch (cause) {
+			fvmError = cause instanceof Error ? cause.message : String(cause);
+		} finally {
+			isRemovingFvmVersion = false;
+		}
+	}
+
 	async function switchGlobalFlutterVersion(): Promise<void> {
-		if (!selectedGlobalVersion || isSwitchingFvmVersion) return;
+		if (!selectedGlobalVersion || isSwitchingFvmVersion || isRemovingFvmVersion) return;
 		isSwitchingFvmVersion = true;
 		fvmError = '';
 		try {
@@ -622,7 +644,7 @@
 	}
 
 	async function useRecommendedFlutterVersion(version: string): Promise<void> {
-		if (!fvmState?.installed || fvmInstallStatus === 'running') return;
+		if (!fvmState?.installed || fvmInstallStatus === 'running' || isRemovingFvmVersion) return;
 		if (fvmState.versions.some((entry) => entry.name === version)) {
 			selectedGlobalVersion = version;
 			await switchGlobalFlutterVersion();
@@ -810,7 +832,10 @@
 				if (event.tool === 'mobile-flutter-version' && event.sessionId === fvmInstallSessionId) {
 					fvmInstallStatus = event.status;
 					if (event.status === 'success') {
-						selectedGlobalVersion = flutterVersionToInstall.trim();
+						const installedVersion = flutterVersionToInstall.trim();
+						selectedGlobalVersion = installedVersion;
+						installedFlutterCardExpanded = true;
+						flutterVersionToInstall = 'stable';
 						void refreshFvm();
 					}
 				}
@@ -909,6 +934,7 @@
 			onclick={() => {
 				activeTab = 'android';
 				void refreshAndroidAvdDownloadSize();
+				void refreshEnvironment();
 			}}
 		>
 			Android
@@ -1052,6 +1078,7 @@
 												id="fvm-global-version"
 												class="min-w-0 flex-1 h-10 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-800 dark:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
 												bind:value={selectedGlobalVersion}
+												disabled={isRemovingFvmVersion}
 											>
 												{#each fvmState.versions as version (version.name)}
 													<option value={version.name}>{version.name}{version.dartVersion ? ` · Dart ${version.dartVersion}` : ''}</option>
@@ -1061,7 +1088,7 @@
 												type="button"
 												class="h-10 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
 												onclick={() => void switchGlobalFlutterVersion()}
-												disabled={!selectedGlobalVersion || selectedGlobalVersion === fvmState.globalVersion || isSwitchingFvmVersion}
+												disabled={!selectedGlobalVersion || selectedGlobalVersion === fvmState.globalVersion || isSwitchingFvmVersion || isRemovingFvmVersion}
 											>
 												{isSwitchingFvmVersion ? 'Switching…' : 'Set active'}
 											</button>
@@ -1069,6 +1096,71 @@
 										<p class="text-xs text-slate-500 dark:text-slate-400">Install a release before making it active. Search below or enter a version.</p>
 									{:else}
 										<p class="text-xs text-slate-500 dark:text-slate-400">No Flutter versions installed yet.</p>
+									{/if}
+									{#if selectedInstalledFlutterVersion}
+										<div class="rounded-xl border border-slate-200 dark:border-slate-700/50 bg-white dark:bg-slate-800/50 overflow-hidden">
+											<button
+												type="button"
+												class="w-full flex items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/80"
+												aria-expanded={installedFlutterCardExpanded}
+												onclick={() => (installedFlutterCardExpanded = !installedFlutterCardExpanded)}
+											>
+												<div class="min-w-0">
+													<h5 class="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">Flutter SDK</h5>
+													<p class="text-xs text-slate-500 dark:text-slate-400 truncate">{selectedInstalledFlutterVersion.name}{selectedInstalledFlutterVersion.dartVersion ? ` · Dart ${selectedInstalledFlutterVersion.dartVersion}` : ''}</p>
+												</div>
+												<div class="flex items-center gap-2 shrink-0">
+													<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400">
+														<span class="w-1.5 h-1.5 rounded-full bg-green-500"></span>
+														Installed
+													</span>
+													<Icon name="lucide:chevron-down" class="w-4 h-4 text-slate-400 transition-transform {installedFlutterCardExpanded ? 'rotate-180' : ''}" />
+												</div>
+											</button>
+											{#if installedFlutterCardExpanded}
+												<div class="px-4 py-4 space-y-3 border-t border-slate-200 dark:border-slate-700/50">
+													<div class="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
+														<Icon name="lucide:tag" class="w-4 h-4 shrink-0 text-slate-400" />
+														<span>Version: <span class="font-mono font-medium text-slate-900 dark:text-slate-100">{selectedInstalledFlutterVersion.flutterVersion}</span></span>
+													</div>
+													<div class="flex items-start gap-2 text-xs text-slate-500 dark:text-slate-400">
+														<Icon name="lucide:folder" class="w-3.5 h-3.5 mt-0.5 shrink-0" />
+														<span class="min-w-0 font-mono break-all" title={selectedInstalledFlutterVersion.directory}>{selectedInstalledFlutterVersion.directory}</span>
+													</div>
+													<div class="flex flex-wrap items-center gap-2">
+														<button
+															type="button"
+															class="inline-flex items-center gap-2 h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+															onclick={() => void refreshFvm()}
+															disabled={isLoadingFvm || isRemovingFvmVersion}
+															aria-label="Refresh installed Flutter versions"
+														>
+															<Icon name="lucide:refresh-cw" class={`w-4 h-4 ${isLoadingFvm ? 'animate-spin' : ''}`} />
+															Refresh
+														</button>
+														<button
+															type="button"
+															class="inline-flex items-center gap-2 h-9 px-3 rounded-lg border border-rose-300 dark:border-rose-900/70 bg-white dark:bg-slate-900 text-sm text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+															onclick={() => (removeFlutterVersionConfirmOpen = true)}
+															disabled={isLoadingFvm || isRemovingFvmVersion || selectedInstalledFlutterVersion.name === fvmState.globalVersion}
+															aria-label="Uninstall selected Flutter version"
+															title={selectedInstalledFlutterVersion.name === fvmState.globalVersion ? 'Set another version active before uninstalling this one' : 'Uninstall this Flutter SDK'}
+														>
+															{#if isRemovingFvmVersion}
+																<Icon name="lucide:loader" class="w-4 h-4 animate-spin" />
+																Uninstalling…
+															{:else}
+																<Icon name="lucide:trash-2" class="w-4 h-4" />
+																Uninstall
+															{/if}
+														</button>
+													</div>
+													{#if selectedInstalledFlutterVersion.name === fvmState.globalVersion}
+														<p class="text-xs text-slate-500 dark:text-slate-400">Set another Flutter version active before uninstalling this one.</p>
+													{/if}
+												</div>
+											{/if}
+										</div>
 									{/if}
 									<div class="flex flex-col sm:flex-row gap-2">
 										<label class="sr-only" for="fvm-install-version">Flutter version to install</label>
@@ -1097,12 +1189,12 @@
 												oninput={() => {
 													if (fvmInstallStatus !== 'running') fvmReleaseMenuOpen = true;
 												}}
-												disabled={fvmInstallStatus === 'running'}
+												disabled={fvmInstallStatus === 'running' || isRemovingFvmVersion}
 											/>
 											{#if fvmReleaseMenuOpen}
 												<div
 													use:portal
-													use:anchoredPopover={{ anchor: fvmReleaseInput, onClose: closeFvmReleasePicker, maxHeight: 320, gap: 6 }}
+													use:anchoredPopover={{ anchor: fvmReleaseInput, onClose: closeFvmReleasePicker, maxHeight: 320, gap: 6, side: 'below' }}
 													style="position: fixed; z-index: 9999;"
 													class="w-80 max-w-[calc(100vw-1rem)] overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-xl"
 													transition:scale={{ duration: 130, easing: cubicOut, start: 0.97, opacity: 0 }}
@@ -1132,17 +1224,34 @@
 										</div>
 										<button
 											type="button"
-											class="h-10 px-3 py-2 rounded-lg bg-violet-600 text-white text-xs font-medium hover:bg-violet-700 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+											class="inline-flex items-center justify-center gap-2 h-10 px-3 py-2 rounded-lg bg-violet-600 text-white text-xs font-medium hover:bg-violet-700 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
 											onclick={() => void installFlutterVersion()}
-											disabled={!flutterVersionToInstall.trim() || fvmInstallStatus === 'running'}
+											disabled={!flutterVersionToInstall.trim() || fvmInstallStatus === 'running' || isRemovingFvmVersion}
 										>
+											{#if fvmInstallStatus === 'running'}
+												<Icon name="lucide:loader" class="w-3.5 h-3.5 animate-spin" />
+											{/if}
 											{fvmInstallStatus === 'running' ? 'Installing…' : 'Install version'}
 										</button>
 									</div>
 									{#if fvmInstallStatus !== 'idle'}
 										<div class="rounded-lg border border-slate-200 dark:border-slate-800 overflow-hidden">
 											<div class="flex items-center justify-between gap-2 px-3 py-2 bg-slate-100 dark:bg-slate-900 text-xs">
-												<span class="text-slate-600 dark:text-slate-300">{fvmInstallStatus === 'running' ? 'Installing Flutter SDK…' : `Install ${fvmInstallStatus}`}</span>
+												<div class="flex items-center gap-2 text-slate-600 dark:text-slate-300">
+													{#if fvmInstallStatus === 'running'}
+														<Icon name="lucide:loader" class="w-3.5 h-3.5 animate-spin text-violet-500" />
+														<span>Installing Flutter SDK…</span>
+													{:else if fvmInstallStatus === 'success'}
+														<Icon name="lucide:circle-check" class="w-3.5 h-3.5 text-green-500" />
+														<span class="text-green-600 dark:text-green-400">Installed</span>
+													{:else if fvmInstallStatus === 'cancelled'}
+														<Icon name="lucide:circle-slash" class="w-3.5 h-3.5 text-amber-500" />
+														<span class="text-amber-600 dark:text-amber-400">Cancelled</span>
+													{:else}
+														<Icon name="lucide:circle-x" class="w-3.5 h-3.5 text-rose-500" />
+														<span class="text-rose-600 dark:text-rose-400">Install failed</span>
+													{/if}
+												</div>
 												{#if fvmInstallStatus === 'running'}
 													<button type="button" class="text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400" onclick={() => void cancelFlutterVersionInstall()}>Cancel</button>
 												{/if}
@@ -1300,7 +1409,7 @@
 													type="button"
 													class="inline-flex items-center gap-1.5 min-h-9 px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
 													onclick={() => void useRecommendedFlutterVersion(release.version)}
-													disabled={fvmInstallStatus === 'running' || (installed && release.version === fvmState.globalVersion)}
+																														disabled={fvmInstallStatus === 'running' || isRemovingFvmVersion || (installed && release.version === fvmState.globalVersion)}
 												>
 													{release.version}<span class="text-slate-400 dark:text-slate-500">{installed ? '· Set active' : '· Install'}</span>
 												</button>
@@ -1666,4 +1775,16 @@
 	initialPath={selectedProjectPath}
 	mode="directory"
 	allowFolderActions={false}
+/>
+<Dialog
+	bind:isOpen={removeFlutterVersionConfirmOpen}
+	onClose={() => (removeFlutterVersionConfirmOpen = false)}
+	type="warning"
+	title="Uninstall Flutter SDK?"
+	message={selectedInstalledFlutterVersion
+		? `Remove Flutter ${selectedInstalledFlutterVersion.name} from the FVM cache? Projects using this version will need another SDK.`
+		: 'Remove this Flutter SDK from the FVM cache?'}
+	confirmText="Uninstall"
+	cancelText="Cancel"
+	onConfirm={() => void uninstallInstalledFlutterVersion()}
 />

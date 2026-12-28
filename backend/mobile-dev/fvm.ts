@@ -182,3 +182,16 @@ export async function runFvmInstall(version: string): Promise<void> {
 	if (!binary) throw new Error('Install FVM before installing Flutter versions.');
 	await runFvm(['install', version], binary, true);
 }
+
+export async function removeFvmVersion(version: string): Promise<string> {
+	if (!version || version.length > 80) throw new Error('Select an installed Flutter version to uninstall.');
+	const state = await inspectFvm();
+	if (!state.installed || !state.path) throw new Error('Install FVM before uninstalling Flutter versions.');
+	const installedVersion = state.versions.find((entry) => entry.name === version);
+	if (!installedVersion) throw new Error(`Flutter ${version} is not installed in FVM.`);
+	if (state.globalVersion === installedVersion.name) {
+		throw new Error('Set a different global Flutter version before uninstalling this SDK.');
+	}
+	await runFvm(['remove', installedVersion.name], state.path);
+	return installedVersion.name;
+}

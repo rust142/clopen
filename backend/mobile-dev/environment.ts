@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { appendFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
@@ -9,6 +9,7 @@ import { resolveFvmBinary } from './fvm';
 export interface EnvironmentTargets {
 	pathEntries: string[];
 	javaHome: string | null;
+	javaPath?: string | null;
 	androidHome: string | null;
 }
 
@@ -54,7 +55,7 @@ async function resolveTargets(target: MobileDevEnvironmentTarget = 'all'): Promi
 		...sdkPaths
 	];
 	const pathEntries = selectEnvironmentPathEntries(target, { android: androidPaths, fvm: fvmPaths, flutter: flutterPaths });
-	return { pathEntries, javaHome, androidHome };
+	return { pathEntries, javaHome, javaPath: includeAndroid ? inspection.java.path : null, androidHome };
 }
 
 function shellProfile(): string | null {
@@ -92,12 +93,73 @@ function readProfile(path: string): string {
 	}
 }
 
+export function parsePosixProfile(
+	profile: string,
+	environment: Record<string, string | undefined> = process.env,
+	home: string = homedir()
+): EnvironmentTargets {
+	const variables = new Map(
+		Object.entries(environment).filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+	);
+	const exported = new Set(variables.keys());
+	variables.set('HOME', home);
+	exported.add('HOME');
+	const pathEntries: string[] = [];
+
+	const expand = (value: string): string => value.replace(/\$(?:\{([A-Za-z_][A-Za-z\d_]*)\}|([A-Za-z_][A-Za-z\d_]*))/g, (_match, braced: string | undefined, plain: string | undefined) => {
+		return variables.get(braced ?? plain ?? '') ?? '';
+	});
+
+	for (const line of profile.split(/\r?\n/)) {
+		const assignment = line.match(/^\s*(export\s+)?([A-Za-z_][A-Za-z\d_]*)=(.*?)\s*$/);
+		if (assignment) {
+			const [, explicitExport, name, rawValue] = assignment;
+			const uncommented = rawValue.replace(/\s+#.*$/, '').trim();
+			const singleQuoted = uncommented.startsWith("'") && uncommented.endsWith("'");
+			const doubleQuoted = uncommented.startsWith('"') && uncommented.endsWith('"');
+			let value = singleQuoted || doubleQuoted ? uncommented.slice(1, -1) : uncommented;
+			if (!singleQuoted) value = expand(value);
+			if (value.startsWith('~/')) value = join(home, value.slice(2));
+			variables.set(name, value);
+			if (explicitExport || exported.has(name)) exported.add(name);
+			if (name === 'PATH') pathEntries.push(...value.split(delimiter).filter(Boolean));
+			continue;
+		}
+
+		const exportOnly = line.match(/^\s*export\s+([A-Za-z_][A-Za-z\d_]*)\s*$/);
+		if (exportOnly) exported.add(exportOnly[1]);
+	}
+
+	const exportedValue = (name: string): string | null => exported.has(name) ? variables.get(name) ?? null : null;
+	return {
+		pathEntries: uniquePaths(pathEntries),
+		javaHome: exportedValue('JAVA_HOME'),
+		androidHome: exportedValue('ANDROID_HOME') ?? exportedValue('ANDROID_SDK_ROOT')
+	};
+}
+
+function sameJavaHome(configuredHome: string | null, targets: EnvironmentTargets): boolean {
+	if (!configuredHome || !targets.javaHome) return false;
+	if (resolve(configuredHome) === resolve(targets.javaHome)) return true;
+	if (!targets.javaPath) return false;
+	const executable = process.platform === 'win32' ? 'java.exe' : 'java';
+	try {
+		return realpathSync(join(configuredHome, 'bin', executable)) === realpathSync(targets.javaPath);
+	} catch {
+		return false;
+	}
+}
+
 function posixStatus(targets: EnvironmentTargets, profilePath: string): MobileDevEnvironmentStatus {
 	const profile = readProfile(profilePath);
+	const configured = parsePosixProfile(profile);
 	const activePath = new Set((process.env.PATH ?? '').split(delimiter).map((entry) => resolve(entry)).filter(Boolean));
-	const missingPaths = targets.pathEntries.filter((entry) => !activePath.has(resolve(entry)) && !profile.includes(entry));
-	const javaConfigured = !targets.javaHome || process.env.JAVA_HOME === targets.javaHome || profile.includes(targets.javaHome);
-	const androidConfigured = !targets.androidHome || process.env.ANDROID_HOME === targets.androidHome || process.env.ANDROID_SDK_ROOT === targets.androidHome || profile.includes(targets.androidHome);
+	const configuredPath = new Set(configured.pathEntries.map((entry) => resolve(entry)));
+	const missingPaths = targets.pathEntries.filter((entry) => !activePath.has(resolve(entry)) && !configuredPath.has(resolve(entry)));
+	const javaConfigured = !targets.javaHome || [process.env.JAVA_HOME ?? null, configured.javaHome]
+		.some((entry) => sameJavaHome(entry, targets));
+	const androidConfigured = !targets.androidHome || [process.env.ANDROID_HOME, process.env.ANDROID_SDK_ROOT, configured.androidHome]
+		.some((entry) => entry !== null && entry !== undefined && resolve(entry) === resolve(targets.androidHome!));
 	const missingEntries = [
 		...missingPaths.map((entry) => `PATH: ${entry}`),
 		...(!javaConfigured ? ['JAVA_HOME'] : []),
