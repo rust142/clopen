@@ -5,10 +5,9 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { ANDROID_AVD_API_OPTIONS, ANDROID_AVD_DEVICE_OPTIONS, getAndroidAvdLabel, getAndroidAvdName, type AndroidAvdSelection } from '$shared/types/mobile-dev';
 import { getAndroidSystemImagePackage } from './system-images';
-import { getMobileInstallRoot } from './config';
 import { runFvmInstall } from './fvm';
 
-type Component = 'java' | 'android-cli' | 'android-sdk' | 'android-avd' | 'fvm-curl' | 'fvm-version';
+type Component = 'java-curl' | 'android-cli' | 'android-sdk' | 'android-avd' | 'fvm-curl' | 'fvm-version';
 let activeStaging: string | null = null;
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
@@ -27,18 +26,18 @@ function fail(message: string): never {
 	process.exit(1);
 }
 
-function mobileDir(): string {
-	const root = process.argv[3] || getMobileInstallRoot();
-	if (!root) throw new Error('Choose an install folder in Mobile Dev first.');
-	return root;
-}
-
 function androidSdkPath(): string {
 	const explicit = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT;
 	if (explicit) return explicit;
 	if (process.platform === 'darwin') return join(homedir(), 'Library', 'Android', 'sdk');
 	if (process.platform === 'win32') return join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'Android', 'Sdk');
 	return join(homedir(), 'Android', 'Sdk');
+}
+
+function androidSdkTool(sdk: string, name: string): string | null {
+	const homebrew = process.platform === 'darwin' ? ['/opt/homebrew/bin', '/usr/local/bin'].map((directory) => join(directory, name)) : [];
+	return [join(sdk, 'cmdline-tools', 'latest', 'bin', name), Bun.which(name), ...homebrew]
+		.find((path): path is string => Boolean(path && existsSync(path))) ?? null;
 }
 
 async function hashFile(path: string, algorithm: string): Promise<string> {
@@ -94,14 +93,21 @@ async function installJava(staging: string): Promise<void> {
 	const release = await jdkRelease();
 	const archive = join(staging, 'temurin-jdk');
 	log(`Temurin JDK ${release.version} · SHA-256 check`);
-	await download(release.url, archive, release.sha256);
+	const curl = Bun.which('curl');
+	if (!curl) throw new Error('Install Java with curl requires curl on PATH.');
+	const transfer = Bun.spawn([curl, '-fL', release.url, '-o', archive], { stdin: 'ignore', stdout: 'inherit', stderr: 'inherit' });
+	if ((await transfer.exited) !== 0) throw new Error('Could not download Temurin JDK 17 with curl.');
+	if ((await hashFile(archive, 'sha256')).toLowerCase() !== release.sha256.toLowerCase()) {
+		rmSync(archive, { force: true });
+		throw new Error('SHA-256 verification failed for Temurin JDK 17.');
+	}
 	const unpacked = join(staging, 'unpacked-jdk');
 	await extract(archive, unpacked);
 	const source = readdirSync(unpacked).map((entry) => join(unpacked, entry)).find((path) => existsSync(path));
 	if (!source) throw new Error('JDK archive extracted without a JDK directory.');
-	const target = join(mobileDir(), 'jdk', '17');
+	const target = join(homedir(), 'jdk', '17');
 	if (existsSync(target)) throw new Error(`JDK target already exists: ${target}`);
-	mkdirSync(join(mobileDir(), 'jdk'), { recursive: true });
+	mkdirSync(join(homedir(), 'jdk'), { recursive: true });
 	renameSync(source, target);
 	log(`JDK ${release.version} installed to ${target}`);
 }
@@ -125,9 +131,21 @@ async function installAndroidCli(staging: string): Promise<void> {
 	const md5 = Buffer.from(md5Base64, 'base64').toString('hex');
 	const tempBinary = join(staging, executable);
 	log('Android CLI · Google-hosted MD5 check');
-	await download(url, tempBinary, md5, 'md5');
-	const target = join(mobileDir(), 'bin', executable);
-	mkdirSync(join(mobileDir(), 'bin'), { recursive: true });
+	if (process.platform === 'linux') {
+		const curl = Bun.which('curl');
+		if (!curl) throw new Error('Android CLI install on Linux requires curl on PATH.');
+		const transfer = Bun.spawn([curl, '-fL', url, '-o', tempBinary], { stdin: 'ignore', stdout: 'inherit', stderr: 'inherit' });
+		if ((await transfer.exited) !== 0) throw new Error('Could not download Android CLI with curl.');
+		if ((await hashFile(tempBinary, 'md5')).toLowerCase() !== md5.toLowerCase()) {
+			rmSync(tempBinary, { force: true });
+			throw new Error('MD5 verification failed for Android CLI.');
+		}
+	} else {
+		await download(url, tempBinary, md5, 'md5');
+	}
+	const sdkToolsBin = join(androidSdkPath(), 'cmdline-tools', 'latest', 'bin');
+	const target = join(sdkToolsBin, executable);
+	mkdirSync(sdkToolsBin, { recursive: true });
 	if (existsSync(target)) throw new Error(`Android CLI target already exists: ${target}`);
 	renameSync(tempBinary, target);
 	if (process.platform !== 'win32') await Bun.spawn(['chmod', '755', target]).exited;
@@ -136,14 +154,12 @@ async function installAndroidCli(staging: string): Promise<void> {
 
 async function installAndroidSdk(): Promise<void> {
 	if (!process.argv.includes('--accept-licenses')) throw new Error('Accept the Android SDK licenses in Mobile Dev before installing packages.');
-	const root = process.argv[3] || getMobileInstallRoot();
-	const android = root ? join(root, 'bin', process.platform === 'win32' ? 'android.exe' : 'android') : '';
-	const androidCommand = android && existsSync(android) ? android : Bun.which('android');
 	const sdk = androidSdkPath();
 	mkdirSync(sdk, { recursive: true });
 	log(`Target Android SDK: ${sdk}`);
-	const sdkmanagerPath = join(sdk, 'cmdline-tools', 'latest', 'bin', process.platform === 'win32' ? 'sdkmanager.bat' : 'sdkmanager');
-	const sdkmanager = existsSync(sdkmanagerPath) ? sdkmanagerPath : Bun.which('sdkmanager');
+	const android = join(sdk, 'cmdline-tools', 'latest', 'bin', process.platform === 'win32' ? 'android.exe' : 'android');
+	const androidCommand = existsSync(android) ? android : Bun.which('android');
+	const sdkmanager = androidSdkTool(sdk, process.platform === 'win32' ? 'sdkmanager.bat' : 'sdkmanager');
 	if (!androidCommand && !sdkmanager) throw new Error('Android SDK Command-line Tools were not found. Install the command-line tools first.');
 	const packages = ['cmdline-tools/latest', 'platform-tools', 'emulator', 'platforms/android-37', 'build-tools/36.0.0'];
 	const argv = androidCommand
@@ -170,11 +186,9 @@ async function installAndroidAvd(): Promise<void> {
 	const sdkmanagerName = process.platform === 'win32' ? 'sdkmanager.bat' : 'sdkmanager';
 	const avdmanagerName = process.platform === 'win32' ? 'avdmanager.bat' : 'avdmanager';
 	const emulatorName = process.platform === 'win32' ? 'emulator.exe' : 'emulator';
-	const sdkmanagerPath = join(sdk, 'cmdline-tools', 'latest', 'bin', sdkmanagerName);
-	const avdmanagerPath = join(sdk, 'cmdline-tools', 'latest', 'bin', avdmanagerName);
 	const emulatorPath = join(sdk, 'emulator', emulatorName);
-	const sdkmanager = existsSync(sdkmanagerPath) ? sdkmanagerPath : Bun.which('sdkmanager');
-	const avdmanager = existsSync(avdmanagerPath) ? avdmanagerPath : Bun.which('avdmanager');
+	const sdkmanager = androidSdkTool(sdk, sdkmanagerName);
+	const avdmanager = androidSdkTool(sdk, avdmanagerName);
 	const emulator = existsSync(emulatorPath) ? emulatorPath : Bun.which('emulator');
 	if (!sdkmanager || !avdmanager || !emulator) throw new Error('Install Android Command-line Tools and Android Emulator from the Android tab first.');
 
@@ -244,7 +258,7 @@ async function main(): Promise<void> {
 	activeStaging = staging;
 	try {
 		switch (component) {
-			case 'java': await installJava(staging); break;
+			case 'java-curl': await installJava(staging); break;
 			case 'android-cli': await installAndroidCli(staging); break;
 			case 'android-sdk': await installAndroidSdk(); break;
 			case 'android-avd': await installAndroidAvd(); break;

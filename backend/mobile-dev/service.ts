@@ -142,7 +142,9 @@ function resolveJavaPath(): string | null {
 		process.platform === 'darwin'
 			? [
 				'/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/java',
-				join(homedir(), 'Applications', 'Android Studio.app', 'Contents', 'jbr', 'Contents', 'Home', 'bin', 'java')
+				join(homedir(), 'Applications', 'Android Studio.app', 'Contents', 'jbr', 'Contents', 'Home', 'bin', 'java'),
+				'/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home/bin/java',
+				'/usr/local/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home/bin/java'
 			]
 			: process.platform === 'win32'
 				? [
@@ -150,6 +152,8 @@ function resolveJavaPath(): string | null {
 						? join(process.env.ProgramFiles, 'Android', 'Android Studio', 'jbr', 'bin', executable)
 						: null
 				]
+			: process.platform === 'linux'
+				? [join(homedir(), 'jdk', '17', 'bin', executable), '/opt/android-studio/jbr/bin/java', join(homedir(), 'android-studio', 'jbr', 'bin', 'java')]
 				: ['/opt/android-studio/jbr/bin/java', join(homedir(), 'android-studio', 'jbr', 'bin', 'java')];
 	const javaHome = process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin', executable) : null;
 	return [resolveBinary('java'), javaHome, ...studioJava].find((path) => path && existsSync(path)) ?? null;
