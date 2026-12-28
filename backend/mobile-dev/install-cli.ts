@@ -2,13 +2,13 @@ import { createHash } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { ANDROID_AVD_API_OPTIONS, ANDROID_AVD_DEVICE_OPTIONS, getAndroidAvdLabel, getAndroidAvdName, type AndroidAvdSelection } from '$shared/types/mobile-dev';
 import { getAndroidSystemImagePackage } from './system-images';
 import { getMobileInstallRoot } from './config';
 import { runFvmInstall } from './fvm';
 
-type Component = 'java' | 'android-cli' | 'android-sdk' | 'android-avd' | 'fvm' | 'fvm-version';
+type Component = 'java' | 'android-cli' | 'android-sdk' | 'android-avd' | 'fvm-curl' | 'fvm-version';
 let activeStaging: string | null = null;
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
@@ -206,60 +206,29 @@ async function installAndroidAvd(): Promise<void> {
 	log(`${avdLabel} is ready in the emulator list.`);
 }
 
-function fvmAssetName(version: string): string {
-	const platform = process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux';
-	const arch = process.arch === 'arm64' ? 'arm64' : process.arch === 'x64' ? 'x64' : null;
-	if (!arch) throw new Error(`FVM is not available for ${process.platform}/${process.arch}.`);
-	const extension = process.platform === 'win32' ? 'zip' : 'tar.gz';
-	return `fvm-${version}-${platform}-${arch}.${extension}`;
-}
-
-function findBinary(root: string, name: string, depth = 0): string | null {
-	if (depth > 4) return null;
-	for (const entry of readdirSync(root, { withFileTypes: true })) {
-		const path = join(root, entry.name);
-		if (entry.isFile() && entry.name === name) return path;
-		if (entry.isDirectory()) {
-			const found = findBinary(path, name, depth + 1);
-			if (found) return found;
-		}
+async function installFvmWithCurl(staging: string): Promise<void> {
+	const curl = Bun.which('curl');
+	const bash = Bun.which('bash');
+	if (!curl || !bash) throw new Error('FVM install requires curl and bash.');
+	const root = resolve(mobileDir());
+	const relativeToHome = relative(resolve(homedir()), root);
+	if (isAbsolute(relativeToHome) || relativeToHome === '..' || relativeToHome.startsWith(`..${sep}`)) {
+		throw new Error('The FVM install script requires its install folder to be inside your home directory.');
 	}
-	return null;
-}
-
-async function installFvm(staging: string): Promise<void> {
-	const root = mobileDir();
-	const response = await fetch('https://api.github.com/repos/leoafarias/fvm/releases/latest', {
-		headers: { accept: 'application/vnd.github+json', 'user-agent': 'Clopen-Mobile-Dev' }
+	const installer = join(staging, 'fvm-install.sh');
+	log('Downloading the official FVM install script with curl…');
+	const downloadScript = Bun.spawn([curl, '-fsSL', 'https://fvm.app/install.sh', '-o', installer], {
+		stdin: 'ignore', stdout: 'inherit', stderr: 'inherit'
 	});
-	if (!response.ok) throw new Error(`FVM release list unavailable (${response.status}).`);
-	const release = (await response.json()) as {
-		tag_name?: string;
-		assets?: Array<{ name?: string; browser_download_url?: string; digest?: string | null }>;
-	};
-	const version = release.tag_name?.replace(/^v/, '') ?? '';
-	const asset = release.assets?.find((item) => item.name === fvmAssetName(version));
-	const sha256 = asset?.digest?.match(/^sha256:([a-f0-9]{64})$/i)?.[1];
-	if (!version || !asset?.browser_download_url || !sha256) {
-		throw new Error('GitHub did not provide a verified FVM release asset for this platform.');
-	}
-	const archive = join(staging, basename(asset.name!));
-	log(`FVM ${version} · SHA-256 check`);
-	await download(asset.browser_download_url, archive, sha256);
-	const unpacked = join(staging, 'fvm');
-	await extract(archive, unpacked);
-	const executable = process.platform === 'win32' ? 'fvm.exe' : 'fvm';
-	const source = findBinary(unpacked, executable);
-	if (!source) throw new Error('FVM archive did not contain the expected executable.');
-	const target = join(root, 'bin', executable);
-	if (existsSync(target)) throw new Error(`FVM target already exists: ${target}`);
-	mkdirSync(join(root, 'bin'), { recursive: true });
-	renameSync(source, target);
-	if (process.platform !== 'win32') {
-		const chmod = Bun.spawn(['chmod', '755', target]);
-		if ((await chmod.exited) !== 0) throw new Error('Could not mark the FVM executable.');
-	}
-	log(`FVM ${version} installed to ${target}`);
+	if ((await downloadScript.exited) !== 0) throw new Error('Could not download the official FVM install script.');
+	const install = Bun.spawn([bash, installer], {
+		stdin: 'ignore', stdout: 'inherit', stderr: 'inherit',
+		env: { ...process.env, FVM_INSTALL_DIR: root }
+	});
+	if ((await install.exited) !== 0) throw new Error('The FVM install script failed. Review its output.');
+	const target = join(root, 'bin', 'fvm');
+	if (!existsSync(target)) throw new Error('The FVM install script finished without creating its executable.');
+	log(`FVM installed to ${target}`);
 }
 
 async function installFvmVersion(): Promise<void> {
@@ -279,7 +248,7 @@ async function main(): Promise<void> {
 			case 'android-cli': await installAndroidCli(staging); break;
 			case 'android-sdk': await installAndroidSdk(); break;
 			case 'android-avd': await installAndroidAvd(); break;
-			case 'fvm': await installFvm(staging); break;
+			case 'fvm-curl': await installFvmWithCurl(staging); break;
 			case 'fvm-version': await installFvmVersion(); break;
 			default: throw new Error('Unknown mobile tool install target.');
 		}

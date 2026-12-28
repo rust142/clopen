@@ -628,6 +628,71 @@ function existingAndroidEmulator(): string | null {
 	return existsSync(emulator) ? emulator : null;
 }
 
+const FVM_RELEASES_URL = 'https://github.com/leoafarias/fvm/releases/latest';
+
+function resolveFvmPackageManager(name: 'brew' | 'choco'): string | null {
+	const onPath = resolveBinary(name);
+	if (onPath) return onPath;
+	const candidates = name === 'brew'
+		? ['/opt/homebrew/bin/brew', '/usr/local/bin/brew']
+		: [
+			process.env.ChocolateyInstall ? join(process.env.ChocolateyInstall, 'bin', 'choco.exe') : null,
+			process.env.ProgramData ? join(process.env.ProgramData, 'chocolatey', 'bin', 'choco.exe') : null,
+			'C:\\ProgramData\\chocolatey\\bin\\choco.exe'
+		];
+	return candidates.find((path): path is string => Boolean(path && existsSync(path))) ?? null;
+}
+
+function manualFvmRecipe(reason: string): Recipe {
+	return {
+		tool: 'mobile-fvm',
+		autoInstallable: false,
+		unavailableReason: reason,
+		missingPrereqs: [],
+		manualInstructions: [{ label: 'GitHub Releases', command: FVM_RELEASES_URL, docs: FVM_RELEASES_URL }]
+	};
+}
+
+function resolveFvmInstallRecipe(script: string, installRoot: string | null): Recipe {
+	if (process.platform === 'darwin') {
+		const brew = resolveFvmPackageManager('brew');
+		if (!brew) return manualFvmRecipe('Homebrew was not found. Install FVM from GitHub Releases.');
+		return {
+			tool: 'mobile-fvm',
+			autoInstallable: true,
+			missingPrereqs: [],
+			manualInstructions: [],
+			command: [brew, 'install', 'fvm'],
+			displayCommand: 'brew install fvm'
+		};
+	}
+	if (process.platform === 'win32') {
+		if (process.arch !== 'x64') return manualFvmRecipe('Chocolatey installs FVM on Windows x64. Download the matching release from GitHub.');
+		const choco = resolveFvmPackageManager('choco');
+		if (!choco) return manualFvmRecipe('Chocolatey was not found. Install FVM from GitHub Releases.');
+		return {
+			tool: 'mobile-fvm',
+			autoInstallable: true,
+			missingPrereqs: [],
+			manualInstructions: [],
+			command: [choco, 'install', 'fvm', '--yes'],
+			displayCommand: 'choco install fvm --yes'
+		};
+	}
+	if (process.platform === 'linux') {
+		if (!resolveBinary('curl') || !resolveBinary('bash')) return manualFvmRecipe('The FVM install script requires curl and bash. Install them or download FVM from GitHub Releases.');
+		return {
+			tool: 'mobile-fvm',
+			autoInstallable: true,
+			missingPrereqs: [],
+			manualInstructions: [],
+			command: [process.execPath, script, 'fvm-curl', installRoot ?? ''],
+			displayCommand: 'curl -fsSL https://fvm.app/install.sh'
+		};
+	}
+	return manualFvmRecipe(`FVM is not auto-installable on ${process.platform}. Download a release from GitHub.`);
+}
+
 function readVersionFile(path: string | null): string | null {
 	if (!path) return null;
 	try { return readFileSync(path, 'utf8').trim().split(/\r?\n/, 1)[0] || null; } catch { return null; }
@@ -1059,8 +1124,9 @@ function resolveMobileRecipe(tool: ToolId, acceptLicenses: boolean, flutterVersi
 			displayCommand: `fvm install ${flutterVersion}`
 		};
 	}
-	if (tool === 'mobile-fvm' && resolveFvmBinary()) {
-		return { tool, autoInstallable: false, unavailableReason: 'FVM is already installed.', missingPrereqs: [], manualInstructions: [] };
+	if (tool === 'mobile-fvm') {
+		if (resolveFvmBinary()) return { tool, autoInstallable: false, unavailableReason: 'FVM is already installed.', missingPrereqs: [], manualInstructions: [] };
+		return resolveFvmInstallRecipe(script, installRoot);
 	}
 	if (!installRoot && tool !== 'mobile-android-sdk') {
 		return { tool, autoInstallable: false, unavailableReason: 'Choose an install folder in Mobile Dev first.', missingPrereqs: [], manualInstructions: [] };
