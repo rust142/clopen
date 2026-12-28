@@ -210,7 +210,7 @@ async function installFvmWithCurl(staging: string): Promise<void> {
 	const curl = Bun.which('curl');
 	const bash = Bun.which('bash');
 	if (!curl || !bash) throw new Error('FVM install requires curl and bash.');
-	const root = resolve(mobileDir());
+	const root = resolve(join(homedir(), 'fvm'));
 	const relativeToHome = relative(resolve(homedir()), root);
 	if (isAbsolute(relativeToHome) || relativeToHome === '..' || relativeToHome.startsWith(`..${sep}`)) {
 		throw new Error('The FVM install script requires its install folder to be inside your home directory.');

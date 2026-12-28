@@ -1,6 +1,6 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import type { MobileFvmRelease, MobileFvmState, MobileFvmVersion } from '$shared/types/mobile-dev';
 import { getMobileInstallRoot } from './config';
 import { resolveBinary } from '../utils/cli';
@@ -37,7 +37,12 @@ export function resolveFvmBinary(): string | null {
 	const onPath = resolveBinary('fvm');
 	if (onPath) return onPath;
 	const managed = managedFvmPath();
-	return managed && existsSync(managed) ? managed : null;
+	if (managed && existsSync(managed)) return managed;
+	if (process.platform === 'linux') {
+		const userInstall = join(homedir(), 'fvm', 'bin', 'fvm');
+		if (existsSync(userInstall)) return userInstall;
+	}
+	return null;
 }
 
 function fvmEnv(binary: string): Record<string, string | undefined> {

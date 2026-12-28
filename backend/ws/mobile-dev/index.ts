@@ -13,6 +13,7 @@ import { resolveFilePath } from '../files/path-access';
 import { ws } from '$backend/utils/ws';
 
 const nullableString = t.Union([t.String(), t.Null()]);
+const environmentTarget = t.Union([t.Literal('android'), t.Literal('flutter'), t.Literal('fvm'), t.Literal('all')]);
 const toolStatus = t.Object({
 	installed: t.Boolean(),
 	version: nullableString,
@@ -298,7 +299,7 @@ export const mobileDevRouter = createRouter()
 	.http(
 		'mobile-dev:environment-status',
 		{
-			data: t.Object({}),
+			data: t.Object({ target: t.Optional(environmentTarget) }),
 			response: t.Object({
 				supported: t.Boolean(),
 				configured: t.Boolean(),
@@ -307,12 +308,12 @@ export const mobileDevRouter = createRouter()
 				missingEntries: t.Array(t.String())
 			})
 		},
-		async () => inspectMobileDevEnvironment()
+		async ({ data }) => inspectMobileDevEnvironment(data.target)
 	)
 	.http(
 		'mobile-dev:add-to-path',
 		{
-			data: t.Object({}),
+			data: t.Object({ target: t.Optional(environmentTarget) }),
 			response: t.Object({
 				supported: t.Boolean(),
 				configured: t.Boolean(),
@@ -321,5 +322,5 @@ export const mobileDevRouter = createRouter()
 				missingEntries: t.Array(t.String())
 			})
 		},
-		async () => addMobileDevEnvironment()
+		async ({ data }) => addMobileDevEnvironment(data.target)
 	);

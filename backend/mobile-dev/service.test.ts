@@ -3,7 +3,7 @@ import { parseAndroidAvdProfile, parseAndroidDevices, parseAvds, parseEmulatorAv
 import { parseAndroidSystemImagePackage } from './system-images';
 import { parseFvmReleases, parseFvmVersions } from './fvm';
 import { parseFlutterPubspec, parseMakefileTargets } from './project';
-import { buildPosixEnvironmentLines } from './environment';
+import { buildPosixEnvironmentLines, selectEnvironmentPathEntries } from './environment';
 import { buildFlutterRunCommand, parseFlutterRunArguments } from './flutter-run';
 import { hasAndroidAvdSelection } from '$shared/types/mobile-dev';
 import { matchesFlutterVersionConstraint, recommendFlutterVersions } from '$shared/utils/flutter-version-constraint';
@@ -58,6 +58,13 @@ describe('mobile development probes', () => {
 			"export ANDROID_HOME='/opt/Android SDK'",
 			"export PATH='/opt/mobile/bin':'/opt/O'\\''Neil/bin':\"$PATH\""
 		]);
+	});
+
+	test('keeps FVM, standalone Flutter, and Android PATH entries separate', () => {
+		const paths = { fvm: ['/home/user/fvm/bin'], flutter: ['/opt/flutter/bin'], android: ['/opt/android/platform-tools'] };
+		expect(selectEnvironmentPathEntries('fvm', paths)).toEqual(paths.fvm);
+		expect(selectEnvironmentPathEntries('flutter', paths)).toEqual(paths.flutter);
+		expect(selectEnvironmentPathEntries('android', paths)).toEqual(paths.android);
 	});
 
 	test('builds safe interactive Flutter commands for POSIX and PowerShell shells', () => {
