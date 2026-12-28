@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { mobileDevState } from '$frontend/stores/features/mobile-dev.svelte';
 	import { openMobileDevDialog } from '$frontend/stores/ui/quick-panels.svelte';
@@ -178,6 +179,32 @@
 			sending = null;
 		}
 	}
+
+	onMount(() => {
+		let mounted = true;
+		async function restoreRunDock(): Promise<void> {
+			for (let attempt = 0; mounted && attempt < 8; attempt++) {
+				try {
+					const snapshot = await ws.http('mobile-dev:run-current', {});
+					if (!snapshot || snapshot.action !== 'run' || !['running', 'stopping'].includes(snapshot.status)) return;
+					mobileDevState.flutterRunSessionId = snapshot.sessionId;
+					mobileDevState.flutterRunAction = snapshot.action;
+					mobileDevState.flutterRunStatus = snapshot.status;
+					mobileDevState.flutterRunDockOpen = true;
+					void pollRun(snapshot.sessionId, snapshot.nextSequence);
+					return;
+				} catch {
+					if (attempt === 7) return;
+					await new Promise<void>((resolve) => window.setTimeout(resolve, 250));
+				}
+			}
+		}
+		void restoreRunDock();
+		return () => {
+			mounted = false;
+			pollRequest++;
+		};
+	});
 </script>
 
 <aside
@@ -185,7 +212,7 @@
 	role="region"
 	aria-label="Flutter run controls"
 	hidden={!isVisible}
-	class="fixed z-[130] top-3 right-3 md:top-16 md:right-4 flex w-[52px] flex-col items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1.5 shadow-xl shadow-slate-950/20"
+	class="fixed z-[150] top-3 right-3 md:top-16 md:right-4 flex w-[52px] flex-col items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1.5 shadow-xl shadow-slate-950/20"
 	style={dockPosition ? `left:${dockPosition.left}px;top:${dockPosition.top}px;right:auto;` : undefined}
 >
 	<div
@@ -253,6 +280,33 @@
 			<span class={tooltipClass} aria-hidden="true">{compactStatusLabel}</span>
 		</span>
 	{/if}
+	<button
+		type="button"
+		class="group relative inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-400 dark:hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+		onclick={() => {
+			mobileDevState.flutterRunOutputMode = 'run';
+			mobileDevState.flutterRunOutputOpen = true;
+		}}
+		disabled={!mobileDevState.flutterRunSessionId}
+		aria-label="Show Flutter run output"
+		title="Show Flutter run output"
+	>
+		<Icon name="lucide:terminal" class="w-4 h-4" />
+		<span class={tooltipClass} aria-hidden="true">Show run output</span>
+	</button>
+	<button
+		type="button"
+		class="group relative inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+		onclick={() => {
+			mobileDevState.flutterRunOutputMode = 'logcat';
+			mobileDevState.flutterRunOutputOpen = true;
+		}}
+		aria-label="Open Logcat"
+		title="Open Logcat"
+	>
+		<Icon name="lucide:scroll-text" class="w-4 h-4" />
+		<span class={tooltipClass} aria-hidden="true">Open Logcat</span>
+	</button>
 	<button
 		type="button"
 		class="group relative inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"

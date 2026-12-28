@@ -101,6 +101,7 @@ export type MobileDevEnvironmentTarget = 'android' | 'flutter' | 'fvm' | 'all';
 
 export type MobileFlutterRunStatus = 'running' | 'stopping' | 'exited' | 'failed';
 export type MobileFlutterCommandAction = 'run' | 'doctor' | 'licenses' | 'clean' | 'pub-get' | 'analyze';
+export type MobileLogcatStatus = 'running' | 'stopping' | 'stopped' | 'failed';
 
 export interface MobileFlutterRunOutput {
 	sequence: number;

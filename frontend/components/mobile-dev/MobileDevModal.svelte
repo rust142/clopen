@@ -160,6 +160,21 @@
 			? `make ${selectedMakeTarget}`
 			: `${fvmState?.installed ? 'fvm flutter' : 'flutter'} run -d ${selectedAvd}${runArguments.trim() ? ` ${runArguments.trim()}` : ''}`
 	);
+	const flutterDevToolsUrl = $derived.by(() => {
+		if (flutterRunAction !== 'run' || flutterRunStatus !== 'running') return null;
+		const match = cleanTerminalOutput(flutterRunOutput.join('')).match(
+			/Flutter DevTools debugger and profiler[\s\S]{0,240}?available at:\s*(https?:\/\/[^\s]+)/i
+		);
+		const candidate = match?.[1]?.replace(/[),.;]+$/, '');
+		if (!candidate) return null;
+		try {
+			const url = new URL(candidate);
+			if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) || !url.searchParams.has('uri')) return null;
+			return url.toString();
+		} catch {
+			return null;
+		}
+	});
 	const canRunFlutterTools = $derived(Boolean(
 		projectScan?.isFlutterProject && (fvmState?.installed || inspection?.flutter.installed)
 	));
@@ -1532,7 +1547,21 @@
 									{#if flutterRunError}<p class="text-xs text-rose-600 dark:text-rose-400" role="alert">{flutterRunError}</p>{/if}
 									{#if flutterRunSessionId && flutterRunOutput.length > 0}
 										<div class="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800">
-											<p class="truncate border-b border-slate-200 dark:border-slate-800 px-3 py-2 font-mono text-[11px] text-slate-500 dark:text-slate-400" title={flutterRunCommand}>{flutterRunCommand}</p>
+											<div class="flex items-center gap-3 border-b border-slate-200 dark:border-slate-800 px-3 py-2">
+												<p class="min-w-0 flex-1 truncate font-mono text-[11px] text-slate-500 dark:text-slate-400" title={flutterRunCommand}>{flutterRunCommand}</p>
+												{#if flutterDevToolsUrl}
+													<a
+														href={flutterDevToolsUrl}
+														target="_blank"
+														rel="noopener noreferrer"
+														class="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-violet-700 hover:underline dark:text-violet-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+														title="Inspect app traffic in Flutter DevTools"
+													>
+														<Icon name="lucide:external-link" class="h-3.5 w-3.5" />
+														Open DevTools
+													</a>
+												{/if}
+											</div>
 											<pre class="max-h-48 overflow-auto whitespace-pre-wrap break-words bg-slate-950 px-3 py-2 text-[11px] leading-5 text-slate-200" aria-live="polite">{@html processAnsiCodes(cleanTerminalOutput(flutterRunOutput.join('')))}</pre>
 										</div>
 									{/if}
