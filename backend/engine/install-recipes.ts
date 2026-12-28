@@ -705,16 +705,30 @@ function resolveAndroidCliInstallRecipe(script: string): Recipe {
 			displayCommand: 'brew install --cask android-commandlinetools'
 		};
 	}
-	if (process.platform === 'win32' || process.platform === 'linux') {
+	let platform: string | null = null;
+	if (process.platform === 'linux') {
+		if (process.arch === 'arm64') platform = 'linux_arm64';
+		else if (process.arch === 'x64') platform = 'linux_x86_64';
+	} else if (process.platform === 'win32' && process.arch === 'x64') {
+		platform = 'windows_x86_64';
+	}
+	if (platform) {
 		if (process.platform === 'linux' && !resolveBinary('curl')) {
 			return manualMobileRecipe('mobile-android-cli', 'Android Command-line Tools require curl on Linux.', 'Android SDK Command-line Tools', ANDROID_COMMAND_LINE_TOOLS_URL);
 		}
+		const executable = process.platform === 'win32' ? 'android.exe' : 'android';
+		const url = `https://dl.google.com/android/cli/latest/${platform}/${executable}`;
+		const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || defaultAndroidSdkPath() || '$ANDROID_HOME';
+		const target = join(sdk, 'cmdline-tools', 'latest', 'bin', executable);
 		return {
 			tool: 'mobile-android-cli', autoInstallable: true, missingPrereqs: [], manualInstructions: [],
-			command: [process.execPath, script, 'android-cli'], displayCommand: 'Install Android CLI in the Android SDK'
+			command: [process.execPath, script, 'android-cli'],
+			displayCommand: process.platform === 'linux'
+				? `curl -fL ${url} → ${target} (MD5 verified)`
+				: `Download ${url} → ${target} (MD5 verified)`
 		};
 	}
-	return manualMobileRecipe('mobile-android-cli', `Android Command-line Tools are not auto-installable on ${process.platform}.`, 'Android SDK Command-line Tools', ANDROID_COMMAND_LINE_TOOLS_URL);
+	return manualMobileRecipe('mobile-android-cli', `Android Command-line Tools are not auto-installable on ${process.platform}/${process.arch}.`, 'Android SDK Command-line Tools', ANDROID_COMMAND_LINE_TOOLS_URL);
 }
 
 function resolveFvmInstallRecipe(script: string, installRoot: string | null): Recipe {

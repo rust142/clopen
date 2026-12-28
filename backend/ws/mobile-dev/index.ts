@@ -8,6 +8,7 @@ import { getCurrentFlutterRun, getFlutterRunStatus, sendFlutterRunInput, startFl
 import { addMobileDevEnvironment, inspectMobileDevEnvironment } from '../../mobile-dev/environment';
 import { setMobileInstallRoot } from '../../mobile-dev/config';
 import { inspectFvm, removeFvmVersion, setFvmGlobalVersion } from '../../mobile-dev/fvm';
+import { getLogcatStatus, startLogcat, stopLogcat } from '../../mobile-dev/logcat';
 import { requireProjectWorkspace } from '../access';
 import { resolveFilePath } from '../files/path-access';
 import { ws } from '$backend/utils/ws';
@@ -263,6 +264,52 @@ export const mobileDevRouter = createRouter()
 			const connectionId = ws.getConnectionId(conn);
 			if (!connectionId) throw new Error('WebSocket connection is not ready.');
 			return getFlutterRunStatus(data.sessionId, connectionId, ws.getUserId(conn), data.after);
+		}
+	)
+	.http(
+		'mobile-dev:logcat-start',
+		{
+			data: t.Object({ deviceSerial: t.String({ minLength: 1, maxLength: 256 }) }),
+			response: t.Object({ sessionId: t.String(), deviceSerial: t.String(), deviceModel: nullableString, emulator: t.Boolean() })
+		},
+		async ({ data, conn }) => {
+			const connectionId = ws.getConnectionId(conn);
+			if (!connectionId) throw new Error('WebSocket connection is not ready.');
+			return startLogcat(data.deviceSerial, connectionId, ws.getUserId(conn));
+		}
+	)
+	.http(
+		'mobile-dev:logcat-status',
+		{
+			data: t.Object({ sessionId: t.String({ minLength: 1, maxLength: 128 }), after: t.Number({ minimum: 0 }) }),
+			response: t.Object({
+				sessionId: t.String(),
+				deviceSerial: t.String(),
+				deviceModel: nullableString,
+				emulator: t.Boolean(),
+				status: t.Union([t.Literal('running'), t.Literal('stopping'), t.Literal('stopped'), t.Literal('failed')]),
+				exitCode: t.Union([t.Number(), t.Null()]),
+				output: t.Array(t.Object({ sequence: t.Number(), data: t.String() })),
+				nextSequence: t.Number(),
+				truncated: t.Boolean()
+			})
+		},
+		async ({ data, conn }) => {
+			const connectionId = ws.getConnectionId(conn);
+			if (!connectionId) throw new Error('WebSocket connection is not ready.');
+			return getLogcatStatus(data.sessionId, connectionId, ws.getUserId(conn), data.after);
+		}
+	)
+	.http(
+		'mobile-dev:logcat-stop',
+		{
+			data: t.Object({ sessionId: t.String({ minLength: 1, maxLength: 128 }) }),
+			response: t.Object({ stopping: t.Boolean() })
+		},
+		async ({ data, conn }) => {
+			const connectionId = ws.getConnectionId(conn);
+			if (!connectionId) throw new Error('WebSocket connection is not ready.');
+			return stopLogcat(data.sessionId, connectionId, ws.getUserId(conn));
 		}
 	)
 	.http(

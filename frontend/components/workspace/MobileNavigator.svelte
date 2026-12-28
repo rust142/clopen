@@ -26,6 +26,7 @@
 	import DeploymentsModal from '$frontend/components/deployments/DeploymentsModal.svelte';
 	import MobileDevModal from '$frontend/components/mobile-dev/MobileDevModal.svelte';
 	import FlutterRunDock from '$frontend/components/mobile-dev/FlutterRunDock.svelte';
+	import FlutterRunOutputWindow from '$frontend/components/mobile-dev/FlutterRunOutputWindow.svelte';
 	import SettingButton from '$frontend/components/settings/SettingButton.svelte';
 	import type { Project } from '$shared/types/database/schema';
 	import FolderBrowser from '$frontend/components/common/form/FolderBrowser.svelte';
@@ -872,6 +873,7 @@
 />
 <MobileDevModal bind:isOpen={quickPanelsState.mobileDevOpen} onClose={closeMobileDevDialog} />
 <FlutterRunDock />
+<FlutterRunOutputWindow />
 
 <ProjectInfoModal
 	bind:isOpen={showProjectInfo}

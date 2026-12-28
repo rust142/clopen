@@ -16,6 +16,8 @@ interface MobileDevState {
 	flutterRunAction: MobileFlutterCommandAction | null;
 	flutterRunStatus: MobileFlutterRunStatus | null;
 	flutterRunDockOpen: boolean;
+	flutterRunOutputOpen: boolean;
+	flutterRunOutputMode: 'run' | 'logcat';
 	projectTarget: MobileDevProjectTarget;
 }
 
@@ -26,6 +28,8 @@ export const mobileDevState = $state<MobileDevState>({
 	flutterRunAction: null,
 	flutterRunStatus: null,
 	flutterRunDockOpen: false,
+	flutterRunOutputOpen: false,
+	flutterRunOutputMode: 'run',
 	projectTarget: {
 		projectId: null,
 		folderPath: '',
