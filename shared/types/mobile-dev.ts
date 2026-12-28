@@ -97,6 +97,8 @@ export interface MobileDevEnvironmentStatus {
 	missingEntries: string[];
 }
 
+export type MobileDevEnvironmentTarget = 'android' | 'flutter' | 'fvm' | 'all';
+
 export type MobileFlutterRunStatus = 'running' | 'stopping' | 'exited' | 'failed';
 export type MobileFlutterCommandAction = 'run' | 'doctor' | 'licenses' | 'clean' | 'pub-get' | 'analyze';
 

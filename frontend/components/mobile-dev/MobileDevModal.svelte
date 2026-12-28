@@ -8,9 +8,10 @@
 	import { projectState } from '$frontend/stores/core/projects.svelte';
 	import { mobileDevState, setMobileDevProjectTarget } from '$frontend/stores/features/mobile-dev.svelte';
 	import { cleanTerminalOutput, processAnsiCodes } from '$frontend/utils/terminal-formatter';
-import { ANDROID_AVD_API_OPTIONS, ANDROID_AVD_DEVICE_OPTIONS, DEFAULT_ANDROID_AVD, getAndroidAvdLabel, getAndroidAvdName, type AndroidAvdSelection } from '$shared/types/mobile-dev';
+	import { ANDROID_AVD_API_OPTIONS, ANDROID_AVD_DEVICE_OPTIONS, DEFAULT_ANDROID_AVD, getAndroidAvdLabel, getAndroidAvdName, type AndroidAvdSelection } from '$shared/types/mobile-dev';
 	import type {
 		MobileDevEnvironmentStatus,
+		MobileDevEnvironmentTarget,
 		MobileDevInspection,
 		MobileFlutterCommandAction,
 		MobileFlutterProjectScan,
@@ -28,7 +29,9 @@ import { ANDROID_AVD_API_OPTIONS, ANDROID_AVD_DEVICE_OPTIONS, DEFAULT_ANDROID_AV
 	let activeTab = $state<'run' | 'flutter' | 'android'>('run');
 	let inspection = $state<MobileDevInspection | null>(null);
 	let fvmState = $state<MobileFvmState | null>(null);
-	let environmentStatus = $state<MobileDevEnvironmentStatus | null>(null);
+	let androidEnvironmentStatus = $state<MobileDevEnvironmentStatus | null>(null);
+	let fvmPathStatus = $state<MobileDevEnvironmentStatus | null>(null);
+	let flutterPathStatus = $state<MobileDevEnvironmentStatus | null>(null);
 	let projectScan = $state<MobileFlutterProjectScan | null>(null);
 	let selectedProjectId = $state('');
 	let projectScanPath = $state('');
@@ -56,8 +59,8 @@ import { ANDROID_AVD_API_OPTIONS, ANDROID_AVD_DEVICE_OPTIONS, DEFAULT_ANDROID_AV
 	let isLoadingFvm = $state(false);
 	let isScanningProject = $state(false);
 	let isLoadingEnvironment = $state(false);
-	let isAddingEnvironment = $state(false);
-	let environmentWasAdded = $state(false);
+	let isAddingEnvironment = $state<MobileDevEnvironmentTarget | null>(null);
+	let environmentAddedTarget = $state<MobileDevEnvironmentTarget | null>(null);
 	let isLaunching = $state(false);
 	let isStoppingEmulator = $state(false);
 	let isStartingFlutterRun = $state(false);
@@ -66,6 +69,7 @@ import { ANDROID_AVD_API_OPTIONS, ANDROID_AVD_DEVICE_OPTIONS, DEFAULT_ANDROID_AV
 	let notice = $state('');
 	let projectScanError = $state('');
 	let environmentError = $state('');
+	let environmentErrorTarget = $state<MobileDevEnvironmentTarget | null>(null);
 	let androidLicensesAccepted = $state(false);
 	let installRoot = $state<string | null>(null);
 	let projectPathPickerOpen = $state(false);
@@ -139,8 +143,9 @@ import { ANDROID_AVD_API_OPTIONS, ANDROID_AVD_DEVICE_OPTIONS, DEFAULT_ANDROID_AV
 		projectScan?.isFlutterProject && (fvmState?.installed || inspection?.flutter.installed)
 	));
 	const canInstallAndroidSdk = $derived(Boolean(androidLicensesAccepted && inspection?.androidCli.installed));
+	const canCreateAndroidAvd = $derived(Boolean(inspection?.androidCli.installed && inspection?.emulator.installed));
 	const canInstallAndroidAvd = $derived(Boolean(
-		androidLicensesAccepted && inspection?.androidCli.installed && inspection?.emulator.installed && androidAvdDownloadSize?.apiLevel === selectedAndroidApiLevel
+		androidLicensesAccepted && canCreateAndroidAvd && androidAvdDownloadSize?.apiLevel === selectedAndroidApiLevel
 	));
 	const selectedAndroidAvd = $derived({ apiLevel: selectedAndroidApiLevel, deviceId: selectedAndroidDeviceId });
 	const selectedAndroidAvdName = $derived(getAndroidAvdName(selectedAndroidAvd));
@@ -160,6 +165,10 @@ import { ANDROID_AVD_API_OPTIONS, ANDROID_AVD_DEVICE_OPTIONS, DEFAULT_ANDROID_AV
 		const currentRequest = ++androidAvdSizeRequest;
 		androidAvdDownloadSize = null;
 		androidAvdSizeError = '';
+		if (!canCreateAndroidAvd) {
+			isLoadingAndroidAvdSize = false;
+			return;
+		}
 		isLoadingAndroidAvdSize = true;
 		try {
 			const result = await ws.http('mobile-dev:avd-download-size', { apiLevel });
@@ -210,6 +219,9 @@ import { ANDROID_AVD_API_OPTIONS, ANDROID_AVD_DEVICE_OPTIONS, DEFAULT_ANDROID_AV
 			}
 			if (activeTab !== 'android') syncAndroidAvdProfile(selectedAvd);
 			setMobileDevProjectTarget(mobileDevState.projectTarget.projectId, mobileDevState.projectTarget.folderPath, selectedAvd);
+			if (activeTab === 'android' && result.androidCli.installed && result.emulator.installed) {
+				void refreshAndroidAvdDownloadSize(selectedAndroidApiLevel);
+			}
 			void refreshEmulatorStatus(selectedAvd);
 		} catch (cause) {
 			if (currentRequest === request) error = cause instanceof Error ? cause.message : String(cause);
@@ -295,27 +307,45 @@ import { ANDROID_AVD_API_OPTIONS, ANDROID_AVD_DEVICE_OPTIONS, DEFAULT_ANDROID_AV
 	async function refreshEnvironment(): Promise<void> {
 		isLoadingEnvironment = true;
 		environmentError = '';
-		environmentWasAdded = false;
+		environmentErrorTarget = null;
+		environmentAddedTarget = null;
 		try {
-			environmentStatus = await ws.http('mobile-dev:environment-status', {});
+			const [androidStatus, fvmStatus, flutterStatus] = await Promise.all([
+				ws.http('mobile-dev:environment-status', { target: 'android' }),
+				ws.http('mobile-dev:environment-status', { target: 'fvm' }),
+				ws.http('mobile-dev:environment-status', { target: 'flutter' })
+			]);
+			androidEnvironmentStatus = androidStatus;
+			fvmPathStatus = fvmStatus;
+			flutterPathStatus = flutterStatus;
 		} catch (cause) {
 			environmentError = cause instanceof Error ? cause.message : String(cause);
+			environmentErrorTarget = 'all';
 		} finally {
 			isLoadingEnvironment = false;
 		}
 	}
 
-	async function addEnvironmentToPath(): Promise<void> {
-		if (isAddingEnvironment || environmentStatus?.configured || !environmentStatus?.canConfigure) return;
-		isAddingEnvironment = true;
+	async function addEnvironmentToPath(target: Exclude<MobileDevEnvironmentTarget, 'all'>): Promise<void> {
+		let status: MobileDevEnvironmentStatus | null = null;
+		if (target === 'android') status = androidEnvironmentStatus;
+		else if (target === 'fvm') status = fvmPathStatus;
+		else status = flutterPathStatus;
+		if (isAddingEnvironment || status?.configured || !status?.canConfigure) return;
+		isAddingEnvironment = target;
 		environmentError = '';
+		environmentErrorTarget = null;
 		try {
-			environmentStatus = await ws.http('mobile-dev:add-to-path', {});
-			environmentWasAdded = environmentStatus.configured;
+			const updated = await ws.http('mobile-dev:add-to-path', { target });
+			if (target === 'android') androidEnvironmentStatus = updated;
+			else if (target === 'fvm') fvmPathStatus = updated;
+			else flutterPathStatus = updated;
+			environmentAddedTarget = updated.configured ? target : null;
 		} catch (cause) {
 			environmentError = cause instanceof Error ? cause.message : String(cause);
+			environmentErrorTarget = target;
 		} finally {
-			isAddingEnvironment = false;
+			if (isAddingEnvironment === target) isAddingEnvironment = null;
 		}
 	}
 
@@ -1058,6 +1088,52 @@ import { ANDROID_AVD_API_OPTIONS, ANDROID_AVD_DEVICE_OPTIONS, DEFAULT_ANDROID_AV
 								<p class="text-xs text-rose-600 dark:text-rose-400" role="alert">{fvmError}</p>
 							{/if}
 						</div>
+						<section aria-labelledby="mobile-dev-flutter-path-heading" class="border-t border-slate-200 dark:border-slate-800 py-3 space-y-3" hidden={activeTab !== 'flutter'}>
+							<div>
+								<h4 id="mobile-dev-flutter-path-heading" class="text-sm font-semibold text-slate-900 dark:text-slate-100">Flutter PATH</h4>
+								<p class="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">FVM and standalone Flutter use separate PATH entries. Add each one independently.</p>
+							</div>
+							{#if fvmState?.installed}
+								<div class="flex flex-col gap-2 rounded-lg border border-slate-200 dark:border-slate-800 p-3 sm:flex-row sm:items-center">
+									<div class="min-w-0 flex-1">
+										<p class="text-xs font-medium text-slate-700 dark:text-slate-300">FVM</p>
+										<p class="mt-1 truncate font-mono text-[11px] text-slate-500 dark:text-slate-400" title={fvmState.path ?? ''}>{fvmState.path ?? 'Path not detected'}</p>
+									</div>
+									<button
+										type="button"
+										class="h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+										onclick={() => void addEnvironmentToPath('fvm')}
+										disabled={isLoadingEnvironment || isAddingEnvironment !== null || !fvmPathStatus?.supported || !fvmPathStatus.canConfigure || fvmPathStatus.configured}
+									>
+										{isAddingEnvironment === 'fvm' ? 'Adding…' : fvmPathStatus?.configured ? 'Already in PATH' : 'Add FVM to PATH'}
+									</button>
+								</div>
+							{/if}
+							{#if inspection?.flutter.installed}
+								<div class="flex flex-col gap-2 rounded-lg border border-slate-200 dark:border-slate-800 p-3 sm:flex-row sm:items-center">
+									<div class="min-w-0 flex-1">
+										<p class="text-xs font-medium text-slate-700 dark:text-slate-300">Standalone Flutter SDK</p>
+										<p class="mt-1 truncate font-mono text-[11px] text-slate-500 dark:text-slate-400" title={inspection.flutter.path ?? ''}>{inspection.flutter.path ?? 'Path not detected'}</p>
+									</div>
+									<button
+										type="button"
+										class="h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+										onclick={() => void addEnvironmentToPath('flutter')}
+										disabled={isLoadingEnvironment || isAddingEnvironment !== null || !flutterPathStatus?.supported || !flutterPathStatus.canConfigure || flutterPathStatus.configured}
+									>
+										{isAddingEnvironment === 'flutter' ? 'Adding…' : flutterPathStatus?.configured ? 'Already in PATH' : 'Add Flutter to PATH'}
+									</button>
+								</div>
+							{/if}
+							{#if isLoadingFvm && !fvmState}
+								<p class="text-xs text-slate-500 dark:text-slate-400" role="status">Checking Flutter tools…</p>
+							{:else if !fvmState?.installed && !inspection?.flutter.installed}
+								<p class="text-xs text-slate-500 dark:text-slate-400">No FVM or standalone Flutter SDK detected.</p>
+							{/if}
+							{#if environmentErrorTarget === 'all' || environmentErrorTarget === 'fvm' || environmentErrorTarget === 'flutter'}
+								<p class="text-xs text-rose-600 dark:text-rose-400" role="alert">{environmentError}</p>
+							{/if}
+						</section>
 						<section aria-labelledby="mobile-dev-project-heading" class="border-t border-slate-200 dark:border-slate-800 py-3 space-y-3" hidden={activeTab === 'android'}>
 							<div>
 								<h3 id="mobile-dev-project-heading" class="text-sm font-semibold text-slate-900 dark:text-slate-100">{activeTab === 'run' ? 'Project to run' : 'Project compatibility'}</h3>
@@ -1318,7 +1394,7 @@ import { ANDROID_AVD_API_OPTIONS, ANDROID_AVD_DEVICE_OPTIONS, DEFAULT_ANDROID_AV
 								</div>
 							{/if}
 						</section>
-						<div hidden={activeTab !== 'android'}>
+						<div class="space-y-2.5" hidden={activeTab !== 'android'}>
 						<ToolInstallCard tool="mobile-java" title="Java / JDK 17" description="Temurin JDK 17" installAllowed={Boolean(installRoot)} />
 						{#if !androidSdkReady}
 							{#if inspection?.androidCli.installed}
@@ -1334,7 +1410,6 @@ import { ANDROID_AVD_API_OPTIONS, ANDROID_AVD_DEVICE_OPTIONS, DEFAULT_ANDROID_AV
 									acceptLicenses={androidLicensesAccepted}
 								/>
 							{:else}
-								<p class="text-xs leading-5 text-slate-500 dark:text-slate-400">Use Android Studio's SDK Manager or install Android Command-line Tools below.</p>
 								<ToolInstallCard tool="mobile-android-cli" title="Android Command-line Tools" description="Manage Android SDK packages." installAllowed={Boolean(installRoot)} />
 						{/if}
 						{/if}
@@ -1360,6 +1435,7 @@ import { ANDROID_AVD_API_OPTIONS, ANDROID_AVD_DEVICE_OPTIONS, DEFAULT_ANDROID_AV
 										</select>
 									</div>
 								{/if}
+								{#if canCreateAndroidAvd}
 								<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
 									<label class="min-w-0 text-xs font-medium text-slate-700 dark:text-slate-300">
 										Device profile
@@ -1407,9 +1483,7 @@ import { ANDROID_AVD_API_OPTIONS, ANDROID_AVD_DEVICE_OPTIONS, DEFAULT_ANDROID_AV
 										{#if selectedAndroidAvdRunSelected}{selectedAndroidAvdLabel} is selected for Run.{:else}{selectedAndroidAvdLabel} is installed. Choose it from Existing AVD above.{/if}
 									</p>
 								{:else}
-									{#if !inspection.androidCli.installed || !inspection.emulator.installed}
-										<p class="text-xs leading-5 text-slate-500 dark:text-slate-400">Install Android Command-line Tools and Android Emulator first.</p>
-									{:else if androidSdkReady}
+									{#if androidSdkReady}
 										<label class="flex items-start gap-2.5 rounded-lg border border-amber-200 dark:border-amber-900/70 bg-amber-50 dark:bg-amber-950/30 p-3 text-xs leading-5 text-amber-900 dark:text-amber-200">
 											<input class="mt-0.5 accent-amber-600" type="checkbox" bind:checked={androidLicensesAccepted} disabled={isInstallingAndroidAvd} />
 											<span>I accept the <a class="font-semibold underline underline-offset-2" href="https://developer.android.com/studio/terms" target="_blank" rel="noopener noreferrer">Android SDK License</a>. Required before downloading the system image.</span>
@@ -1426,42 +1500,70 @@ import { ANDROID_AVD_API_OPTIONS, ANDROID_AVD_DEVICE_OPTIONS, DEFAULT_ANDROID_AV
 										/>
 									{/key}
 								{/if}
+							{:else}
+								<p class="text-xs leading-5 text-slate-500 dark:text-slate-400">
+									{#if inspection.emulator.avds.length > 0}
+										Existing AVDs are available above. Install Android Command-line Tools to create another.
+									{:else}
+										Install Android Command-line Tools and Android Emulator to create an AVD.
+									{/if}
+								</p>
+							{/if}
 							</section>
 						{/if}
-						<section aria-labelledby="mobile-dev-environment-heading" class="border-y border-slate-200 dark:border-slate-800 py-3 space-y-2.5">
-							<div>
-								<h4 id="mobile-dev-environment-heading" class="text-sm font-semibold text-slate-900 dark:text-slate-100">Shell environment</h4>
-								{#if environmentStatus?.target}
-									<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Target: <span class="font-mono">{environmentStatus.target}</span></p>
-								{:else if environmentStatus && !environmentStatus.supported}
-									<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Add detected tool paths to zsh, bash, sh, or the Windows user environment.</p>
-								{/if}
-							</div>
-							{#if environmentError}
-								<p class="text-xs text-rose-600 dark:text-rose-400" role="alert">{environmentError}</p>
-							{:else if environmentStatus?.configured}
-								<p class="text-xs text-emerald-700 dark:text-emerald-400" role="status">
-									{environmentWasAdded ? 'Added to the shell environment. Open a new terminal to load changes.' : 'Detected tool paths are already configured.'}
-								</p>
-							{:else if environmentStatus?.canConfigure && environmentStatus.missingEntries.length > 0}
-								<p class="text-xs leading-5 text-slate-500 dark:text-slate-400">Missing: {environmentStatus.missingEntries.join(' · ')}</p>
-							{:else if environmentStatus && !environmentStatus.canConfigure}
-								<p class="text-xs text-slate-500 dark:text-slate-400">No installed mobile tools are ready to add.</p>
-							{:else}
-								<p class="text-xs text-slate-500 dark:text-slate-400" role="status">Checking installed tool paths…</p>
-							{/if}
-							<button
-								type="button"
-								class="h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
-								onclick={() => void addEnvironmentToPath()}
-								disabled={isAddingEnvironment || isLoadingEnvironment || !environmentStatus?.supported || !environmentStatus.canConfigure || environmentStatus.configured}
-							>
-								{isAddingEnvironment ? 'Updating…' : environmentStatus?.configured ? 'Already in PATH' : 'Add to PATH'}
-							</button>
-						</section>
 						</div>
 					</div>
 				{/key}
+				<section
+					aria-labelledby="mobile-dev-environment-heading"
+					class="border-y border-slate-200 dark:border-slate-800 py-3 space-y-2.5"
+					hidden={activeTab !== 'android' || (!androidEnvironmentStatus?.canConfigure && environmentErrorTarget !== 'android' && environmentErrorTarget !== 'all')}
+				>
+					<div>
+						<h4 id="mobile-dev-environment-heading" class="text-sm font-semibold text-slate-900 dark:text-slate-100">Android and Java paths</h4>
+						{#if androidEnvironmentStatus?.target}
+							<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Target: <span class="font-mono">{androidEnvironmentStatus.target}</span></p>
+						{:else if androidEnvironmentStatus && !androidEnvironmentStatus.supported}
+							<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Automatic setup supports zsh, bash, sh, and Windows user environment.</p>
+						{/if}
+					</div>
+					{#if environmentError && (environmentErrorTarget === 'android' || environmentErrorTarget === 'all')}
+						<p class="text-xs text-rose-600 dark:text-rose-400" role="alert">{environmentError}</p>
+					{:else if androidEnvironmentStatus?.configured}
+						<p class="text-xs text-emerald-700 dark:text-emerald-400" role="status">
+							{environmentAddedTarget === 'android' ? 'Added Android and Java paths. Open a new terminal to load changes.' : 'Android and Java paths are already configured.'}
+						</p>
+					{:else if androidEnvironmentStatus?.canConfigure && androidEnvironmentStatus.missingEntries.length > 0}
+						<div class="space-y-1.5">
+							<p class="text-xs font-medium text-slate-600 dark:text-slate-300">Missing environment entries</p>
+							<ul class="space-y-1">
+								{#each androidEnvironmentStatus.missingEntries as entry (entry)}
+									<li class="flex min-w-0 items-start gap-2 text-xs">
+										{#if entry.startsWith('PATH: ')}
+											<span class="shrink-0 text-slate-500 dark:text-slate-400">PATH</span>
+											<code class="min-w-0 break-all font-mono text-[11px] text-slate-700 dark:text-slate-300">{entry.slice('PATH: '.length)}</code>
+										{:else}
+											<span class="shrink-0 text-slate-500 dark:text-slate-400">Variable</span>
+											<code class="min-w-0 break-all font-mono text-[11px] text-slate-700 dark:text-slate-300">{entry}</code>
+										{/if}
+									</li>
+								{/each}
+							</ul>
+						</div>
+					{:else if androidEnvironmentStatus && !androidEnvironmentStatus.canConfigure}
+						<p class="text-xs text-slate-500 dark:text-slate-400">No installed mobile tools are ready to add.</p>
+					{:else}
+						<p class="text-xs text-slate-500 dark:text-slate-400" role="status">Checking installed tool paths…</p>
+					{/if}
+					<button
+						type="button"
+						class="h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+						onclick={() => void addEnvironmentToPath('android')}
+						disabled={isAddingEnvironment !== null || isLoadingEnvironment || !androidEnvironmentStatus?.supported || !androidEnvironmentStatus.canConfigure || androidEnvironmentStatus.configured}
+					>
+						{isAddingEnvironment === 'android' ? 'Updating…' : androidEnvironmentStatus?.configured ? 'Already configured' : 'Add Android and Java paths'}
+					</button>
+				</section>
 			</section>
 		</div>
 	{/snippet}

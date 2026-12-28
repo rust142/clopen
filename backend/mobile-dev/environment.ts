@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { appendFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
-import type { MobileDevEnvironmentStatus } from '$shared/types/mobile-dev';
+import type { MobileDevEnvironmentStatus, MobileDevEnvironmentTarget } from '$shared/types/mobile-dev';
 import { inspectMobileDev } from './service';
 import { resolveFvmBinary } from './fvm';
 
@@ -24,21 +24,36 @@ function uniquePaths(paths: string[]): string[] {
 	});
 }
 
-async function resolveTargets(): Promise<EnvironmentTargets> {
+export function selectEnvironmentPathEntries(
+	target: MobileDevEnvironmentTarget,
+	paths: { android: string[]; fvm: string[]; flutter: string[] }
+): string[] {
+	let selectedPaths = [...paths.fvm, ...paths.flutter, ...paths.android];
+	if (target === 'fvm') selectedPaths = paths.fvm;
+	else if (target === 'flutter') selectedPaths = paths.flutter;
+	else if (target === 'android') selectedPaths = paths.android;
+	return uniquePaths(selectedPaths);
+}
+
+async function resolveTargets(target: MobileDevEnvironmentTarget = 'all'): Promise<EnvironmentTargets> {
 	const [inspection, fvmPath] = await Promise.all([inspectMobileDev(), Promise.resolve(resolveFvmBinary())]);
-	const javaHome = inspection.java.path ? dirname(dirname(inspection.java.path)) : null;
-	const androidHome = inspection.androidSdk.path;
+	const includeAndroid = target === 'android' || target === 'all';
+	const javaHome = includeAndroid && inspection.java.path ? dirname(dirname(inspection.java.path)) : null;
+	const androidHome = includeAndroid ? inspection.androidSdk.path : null;
 	const sdkPaths = androidHome
 		? ['platform-tools', 'emulator', join('cmdline-tools', 'latest', 'bin')]
 			.map((entry) => join(androidHome, entry))
 			.filter((path) => existsSync(path))
 		: [];
-	const pathEntries = uniquePaths([
-		...(fvmPath ? [dirname(fvmPath)] : []),
+	const flutterBin = inspection.flutter.path ? join(inspection.flutter.path, 'bin') : null;
+	const fvmPaths = fvmPath ? [dirname(fvmPath)] : [];
+	const flutterPaths = flutterBin && existsSync(flutterBin) ? [flutterBin] : [];
+	const androidPaths = [
 		...(inspection.androidCli.path ? [dirname(inspection.androidCli.path)] : []),
 		...(javaHome ? [join(javaHome, 'bin')] : []),
 		...sdkPaths
-	]);
+	];
+	const pathEntries = selectEnvironmentPathEntries(target, { android: androidPaths, fvm: fvmPaths, flutter: flutterPaths });
 	return { pathEntries, javaHome, androidHome };
 }
 
@@ -172,16 +187,16 @@ async function inspectWindowsEnvironment(targets: EnvironmentTargets, apply: boo
 	return { supported: true, target: 'Windows user environment', ...status };
 }
 
-export async function inspectMobileDevEnvironment(): Promise<MobileDevEnvironmentStatus> {
-	const targets = await resolveTargets();
+export async function inspectMobileDevEnvironment(target: MobileDevEnvironmentTarget = 'all'): Promise<MobileDevEnvironmentStatus> {
+	const targets = await resolveTargets(target);
 	if (process.platform === 'win32') return inspectWindowsEnvironment(targets, false);
 	const profilePath = shellProfile();
 	if (!profilePath) return { supported: false, configured: false, canConfigure: false, target: null, missingEntries: [] };
 	return posixStatus(targets, profilePath);
 }
 
-export async function addMobileDevEnvironment(): Promise<MobileDevEnvironmentStatus> {
-	const targets = await resolveTargets();
+export async function addMobileDevEnvironment(target: MobileDevEnvironmentTarget = 'all'): Promise<MobileDevEnvironmentStatus> {
+	const targets = await resolveTargets(target);
 	if (process.platform === 'win32') return inspectWindowsEnvironment(targets, true);
 	const profilePath = shellProfile();
 	if (!profilePath) throw new Error('Automatic PATH setup supports zsh, bash, and sh profiles.');
