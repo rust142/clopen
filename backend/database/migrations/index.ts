@@ -101,7 +101,9 @@ import * as migration099 from './099_create_db_client_saved_queries';
 import * as migration100 from './100_create_ssh_keys';
 import * as migration101 from './101_notes_as_tasks';
 import * as migration102 from './102_create_auth_security';
-import * as migration103 from './103_create_chat_saved_drafts';
+import * as migration103 from './103_access_ends_with_session';
+import * as migration104 from './104_pin_and_rename_sessions';
+import * as migration105 from './105_create_chat_saved_drafts';
 
 // Export all migrations in order
 export const migrations = [
@@ -724,6 +726,18 @@ export const migrations = [
 		description: migration103.description,
 		up: migration103.up,
 		down: migration103.down
+	},
+	{
+		id: '104',
+		description: migration104.description,
+		up: migration104.up,
+		down: migration104.down
+	},
+	{
+		id: '105',
+		description: migration105.description,
+		up: migration105.up,
+		down: migration105.down
 	}
 ];
 
