@@ -255,6 +255,56 @@
 			inspection.androidSdk.buildTools.includes('36.0.0')
 		)
 	);
+	function normalizeEnvironmentPath(path: string): string {
+		const normalized = path.replace(/\\/g, '/').replace(/\/+$/, '');
+		return /^[A-Za-z]:/.test(normalized) ? normalized.toLowerCase() : normalized || '/';
+	}
+	function environmentPathDirectory(path: string): string {
+		const normalized = path.replace(/\\/g, '/');
+		const separator = normalized.lastIndexOf('/');
+		return separator < 0 ? normalized : separator === 0 ? '/' : normalized.slice(0, separator);
+	}
+	function hasMissingEnvironmentPath(path: string, missingEntries: string[]): boolean {
+		const expected = normalizeEnvironmentPath(path);
+		return missingEntries.some((entry) => entry.startsWith('PATH: ') && normalizeEnvironmentPath(entry.slice('PATH: '.length)) === expected);
+	}
+	function isEnvironmentPathWithin(path: string, root: string): boolean {
+		const normalizedPath = normalizeEnvironmentPath(path);
+		const normalizedRoot = normalizeEnvironmentPath(root);
+		const rootPrefix = normalizedRoot.endsWith('/') ? normalizedRoot : `${normalizedRoot}/`;
+		return normalizedPath === normalizedRoot || normalizedPath.startsWith(rootPrefix);
+	}
+	const androidEnvironmentPath = $derived.by(() => {
+		const candidates = [
+			{ label: 'Android SDK', path: inspection?.androidSdk.path ?? null },
+			{ label: 'Android Command-line Tools', path: inspection?.androidCli.path ?? null },
+			{ label: 'Android Platform Tools', path: inspection?.adb.path ?? null },
+			{ label: 'Android Emulator', path: inspection?.emulator.path ?? null }
+		];
+		return candidates.find((entry) => entry.path) ?? null;
+	});
+	const androidEnvironmentPathConfigured = $derived.by(() => {
+		const status = androidEnvironmentStatus;
+		if (!status) return false;
+		const sdkPath = inspection?.androidSdk.path ?? null;
+		const toolDirectories = [inspection?.androidCli.path, inspection?.adb.path, inspection?.emulator.path]
+			.filter((path): path is string => typeof path === 'string' && path.length > 0)
+			.map(environmentPathDirectory)
+			.map(normalizeEnvironmentPath);
+		const hasMissingAndroidPath = status.missingEntries.some((entry) => {
+			if (!entry.startsWith('PATH: ')) return false;
+			const path = entry.slice('PATH: '.length);
+			return (sdkPath !== null && isEnvironmentPathWithin(path, sdkPath)) || toolDirectories.includes(normalizeEnvironmentPath(path));
+		});
+		return !status.missingEntries.includes('ANDROID_HOME') && !hasMissingAndroidPath;
+	});
+	const javaEnvironmentPathConfigured = $derived.by(() => {
+		const status = androidEnvironmentStatus;
+		const javaPath = inspection?.java.path;
+		if (!status) return false;
+		if (!javaPath) return !status.missingEntries.includes('JAVA_HOME');
+		return !status.missingEntries.includes('JAVA_HOME') && !hasMissingEnvironmentPath(environmentPathDirectory(javaPath), status.missingEntries);
+	});
 
 	async function refresh(): Promise<void> {
 		const currentRequest = ++request;
@@ -1067,7 +1117,7 @@
 					<div class="space-y-2.5">
 						<div hidden={activeTab !== 'flutter'}>
 							{#if fvmState?.installed}
-								<div class="border-t border-slate-200 dark:border-slate-800 py-3 space-y-3">
+								<div class="space-y-3">
 									<div class="flex flex-col gap-1">
 										<div class="flex items-center justify-between gap-3">
 											<h4 class="text-sm font-semibold text-slate-900 dark:text-slate-100">Flutter versions</h4>
@@ -1544,8 +1594,8 @@
 											<p class="text-xs text-slate-500 dark:text-slate-400">Install FVM or Flutter before running this project.</p>
 										{/if}
 									{/if}
-									{#if flutterRunError}<p class="text-xs text-rose-600 dark:text-rose-400" role="alert">{flutterRunError}</p>{/if}
-									{#if flutterRunSessionId && flutterRunOutput.length > 0}
+									{#if flutterRunAction === 'run' && flutterRunError}<p class="text-xs text-rose-600 dark:text-rose-400" role="alert">{flutterRunError}</p>{/if}
+									{#if flutterRunAction === 'run' && flutterRunSessionId && flutterRunOutput.length > 0}
 										<div class="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800">
 											<div class="flex items-center gap-3 border-b border-slate-200 dark:border-slate-800 px-3 py-2">
 												<p class="min-w-0 flex-1 truncate font-mono text-[11px] text-slate-500 dark:text-slate-400" title={flutterRunCommand}>{flutterRunCommand}</p>
@@ -1572,7 +1622,7 @@
 								<p class="text-xs text-slate-500 dark:text-slate-400">Open a project in Clopen to scan its Flutter configuration.</p>
 							{/if}
 						</section>
-						<section aria-labelledby="mobile-dev-flutter-commands-heading" class="border-y border-slate-200 dark:border-slate-800 py-3 space-y-3" hidden={activeTab !== 'flutter'}>
+						<section aria-labelledby="mobile-dev-flutter-commands-heading" class="border-t border-slate-200 dark:border-slate-800 py-3 space-y-3" hidden={activeTab !== 'flutter'}>
 							<div>
 								<h4 id="mobile-dev-flutter-commands-heading" class="text-sm font-semibold text-slate-900 dark:text-slate-100">Flutter commands</h4>
 								<p class="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">Run checks and project commands with the selected Flutter SDK.</p>
@@ -1606,7 +1656,7 @@
 								</div>
 								{#if !canRunFlutterTools}<p class="text-xs text-slate-500 dark:text-slate-400">Scan a Flutter project and install FVM or Flutter to enable these commands.</p>{/if}
 							{/if}
-							{#if flutterRunError}<p class="text-xs text-rose-600 dark:text-rose-400" role="alert">{flutterRunError}</p>{/if}
+							{#if flutterRunAction !== 'run' && flutterRunError}<p class="text-xs text-rose-600 dark:text-rose-400" role="alert">{flutterRunError}</p>{/if}
 							{#if flutterRunSessionId && flutterRunAction !== 'run' && flutterRunOutput.length > 0}
 								<div class="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800">
 									<pre class="max-h-48 overflow-auto whitespace-pre-wrap break-words bg-slate-950 px-3 py-2 text-[11px] leading-5 text-slate-200" aria-live="polite">{@html processAnsiCodes(cleanTerminalOutput(flutterRunOutput.join('')))}</pre>
@@ -1735,7 +1785,7 @@
 				{/key}
 				<section
 					aria-labelledby="mobile-dev-environment-heading"
-					class="border-y border-slate-200 dark:border-slate-800 py-3 space-y-2.5"
+					class="border-t border-slate-200 dark:border-slate-800 py-3 space-y-2.5"
 					hidden={activeTab !== 'android' || (!androidEnvironmentStatus?.canConfigure && environmentErrorTarget !== 'android' && environmentErrorTarget !== 'all')}
 				>
 					<div>
@@ -1746,6 +1796,38 @@
 							<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Automatic setup supports zsh, bash, sh, and Windows user environment.</p>
 						{/if}
 					</div>
+					{#if androidEnvironmentPath || inspection?.java.path}
+						<div class="space-y-2.5">
+							{#if androidEnvironmentPath}
+								<div class="flex flex-col gap-2 rounded-lg border border-slate-200 dark:border-slate-800 p-3 sm:flex-row sm:items-center">
+									<div class="min-w-0 flex-1">
+										<p class="text-xs font-medium text-slate-700 dark:text-slate-300">{androidEnvironmentPath.label}</p>
+										<p class="mt-1 truncate font-mono text-[11px] text-slate-500 dark:text-slate-400" title={androidEnvironmentPath.path}>{androidEnvironmentPath.path}</p>
+									</div>
+									<span class={androidEnvironmentPathConfigured
+										? 'inline-flex h-9 shrink-0 items-center rounded-lg border border-slate-300 dark:border-slate-700 px-3 text-xs font-medium text-slate-500 dark:text-slate-400'
+										: 'inline-flex h-9 shrink-0 items-center rounded-lg border border-amber-300 dark:border-amber-800 px-3 text-xs font-medium text-amber-700 dark:text-amber-400'}
+									>
+										{androidEnvironmentPathConfigured ? 'Already in PATH' : 'Needs setup'}
+									</span>
+								</div>
+							{/if}
+							{#if inspection?.java.path}
+								<div class="flex flex-col gap-2 rounded-lg border border-slate-200 dark:border-slate-800 p-3 sm:flex-row sm:items-center">
+									<div class="min-w-0 flex-1">
+										<p class="text-xs font-medium text-slate-700 dark:text-slate-300">Java / JDK 17</p>
+										<p class="mt-1 truncate font-mono text-[11px] text-slate-500 dark:text-slate-400" title={inspection.java.path}>{inspection.java.path}</p>
+									</div>
+									<span class={javaEnvironmentPathConfigured
+										? 'inline-flex h-9 shrink-0 items-center rounded-lg border border-slate-300 dark:border-slate-700 px-3 text-xs font-medium text-slate-500 dark:text-slate-400'
+										: 'inline-flex h-9 shrink-0 items-center rounded-lg border border-amber-300 dark:border-amber-800 px-3 text-xs font-medium text-amber-700 dark:text-amber-400'}
+									>
+										{javaEnvironmentPathConfigured ? 'Already in PATH' : 'Needs setup'}
+									</span>
+								</div>
+							{/if}
+						</div>
+					{/if}
 					{#if environmentError && (environmentErrorTarget === 'android' || environmentErrorTarget === 'all')}
 						<p class="text-xs text-rose-600 dark:text-rose-400" role="alert">{environmentError}</p>
 					{:else if androidEnvironmentStatus?.configured}
