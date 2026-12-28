@@ -3,7 +3,7 @@ import { parseAndroidAvdProfile, parseAndroidDevices, parseAvds, parseEmulatorAv
 import { parseAndroidSystemImagePackage } from './system-images';
 import { parseFvmReleases, parseFvmVersions } from './fvm';
 import { parseFlutterPubspec, parseMakefileTargets } from './project';
-import { buildPosixEnvironmentLines, selectEnvironmentPathEntries } from './environment';
+import { buildPosixEnvironmentLines, parsePosixProfile, selectEnvironmentPathEntries } from './environment';
 import { buildFlutterRunCommand, parseFlutterRunArguments } from './flutter-run';
 import { hasAndroidAvdSelection } from '$shared/types/mobile-dev';
 import { matchesFlutterVersionConstraint, recommendFlutterVersions } from '$shared/utils/flutter-version-constraint';
@@ -58,6 +58,28 @@ describe('mobile development probes', () => {
 			"export ANDROID_HOME='/opt/Android SDK'",
 			"export PATH='/opt/mobile/bin':'/opt/O'\\''Neil/bin':\"$PATH\""
 		]);
+	});
+
+	test('expands Android and Java variables in POSIX PATH entries', () => {
+		const profile = [
+			'ANDROID_SDK_ROOT=$HOME/Library/Android/sdk',
+			'export PATH=$PATH:$ANDROID_SDK_ROOT/emulator',
+			'export PATH=$PATH:$ANDROID_SDK_ROOT/platform-tools',
+			'export PATH=$PATH:$ANDROID_SDK_ROOT/cmdline-tools/latest/bin',
+			'export JAVA_HOME="/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home"',
+			'export PATH="$JAVA_HOME/bin:$PATH"'
+		].join('\n');
+		const parsed = parsePosixProfile(profile, { PATH: '/usr/bin' }, '/Users/rust142');
+
+		expect(parsed.pathEntries).toContain('/Users/rust142/Library/Android/sdk/cmdline-tools/latest/bin');
+		expect(parsed.pathEntries).toContain('/Users/rust142/Library/Android/sdk/platform-tools');
+		expect(parsed.pathEntries).toContain('/Users/rust142/Library/Android/sdk/emulator');
+		expect(parsed.pathEntries).toContain('/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home/bin');
+		expect(parsed.javaHome).toBe('/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home');
+		expect(parsed.androidHome).toBeNull();
+
+		const exportedAndroidSdk = parsePosixProfile(profile.replace('ANDROID_SDK_ROOT=', 'export ANDROID_SDK_ROOT='), { PATH: '/usr/bin' }, '/Users/rust142');
+		expect(exportedAndroidSdk.androidHome).toBe('/Users/rust142/Library/Android/sdk');
 	});
 
 	test('keeps FVM, standalone Flutter, and Android PATH entries separate', () => {
