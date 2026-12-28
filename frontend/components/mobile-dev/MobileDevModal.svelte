@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { cubicOut } from 'svelte/easing';
+	import { scale } from 'svelte/transition';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import PathBrowser from '$frontend/components/common/form/PathBrowser.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
@@ -8,6 +10,8 @@
 	import { projectState } from '$frontend/stores/core/projects.svelte';
 	import { mobileDevState, setMobileDevProjectTarget } from '$frontend/stores/features/mobile-dev.svelte';
 	import { cleanTerminalOutput, processAnsiCodes } from '$frontend/utils/terminal-formatter';
+	import { anchoredPopover } from '$frontend/utils/anchored-popover';
+	import { logicallyContains, portal } from '$frontend/utils/portal';
 	import { ANDROID_AVD_API_OPTIONS, ANDROID_AVD_DEVICE_OPTIONS, DEFAULT_ANDROID_AVD, getAndroidAvdLabel, getAndroidAvdName, type AndroidAvdSelection } from '$shared/types/mobile-dev';
 	import type {
 		MobileDevEnvironmentStatus,
@@ -74,6 +78,10 @@
 	let installRoot = $state<string | null>(null);
 	let projectPathPickerOpen = $state(false);
 	let flutterVersionToInstall = $state('stable');
+	let fvmReleaseMenuOpen = $state(false);
+	let fvmReleaseFocusAfterSelection = false;
+	let fvmReleasePickerRoot = $state<HTMLDivElement | null>(null);
+	let fvmReleaseInput = $state<HTMLInputElement | null>(null);
 	let selectedGlobalVersion = $state('');
 	let isSwitchingFvmVersion = $state(false);
 	let fvmError = $state('');
@@ -124,6 +132,12 @@
 		if (!projectScan?.isFlutterProject || !fvmState) return [];
 		return recommendFlutterVersions(fvmState.availableVersions, projectScan.flutterConstraint);
 	});
+	const fvmReleaseOptions = $derived.by(() => {
+		const releases = fvmState?.availableVersions ?? [];
+		const query = flutterVersionToInstall.trim().toLowerCase();
+		if (!query) return releases;
+		return releases.filter((release) => `${release.version} ${release.channel} ${release.releaseDate ?? ''}`.toLowerCase().includes(query));
+	});
 	const projectConstraintSupported = $derived(
 		!projectScan?.flutterConstraint || matchesFlutterVersionConstraint('0.0.0', projectScan.flutterConstraint) !== null
 	);
@@ -155,6 +169,21 @@
 	);
 	const selectedAndroidAvdInstalled = $derived(selectedAndroidAvdMatches.length > 0);
 	const selectedAndroidAvdRunSelected = $derived(selectedAndroidAvdMatches.some((profile) => profile.name === selectedAvd));
+	const closeFvmReleasePicker = (): void => {
+		fvmReleaseMenuOpen = false;
+	};
+	const onFvmReleasePointerDown = (event: PointerEvent): void => {
+		if (!fvmReleaseMenuOpen || !fvmReleasePickerRoot) return;
+		if (!logicallyContains(fvmReleasePickerRoot, event.target as Node | null)) closeFvmReleasePicker();
+	};
+	const selectFvmRelease = (version: string): void => {
+		flutterVersionToInstall = version;
+		closeFvmReleasePicker();
+		if (document.activeElement !== fvmReleaseInput) {
+			fvmReleaseFocusAfterSelection = true;
+			fvmReleaseInput?.focus();
+		}
+	};
 	const formatAndroidDownloadSize = (bytes: number): string => {
 		const gibibytes = bytes / 1024 ** 3;
 		if (gibibytes >= 1) return `${gibibytes.toFixed(1)} GiB`;
@@ -180,6 +209,10 @@
 			if (currentRequest === androidAvdSizeRequest) isLoadingAndroidAvdSize = false;
 		}
 	};
+
+	$effect(() => {
+		if (!isOpen || activeTab !== 'flutter') closeFvmReleasePicker();
+	});
 	const syncAndroidAvdProfile = (avdName: string): void => {
 		const profile = inspection?.emulator.avdProfiles.find((entry) => entry.name === avdName);
 		if (!profile || profile.deviceId === null || profile.apiLevel === null) return;
@@ -548,6 +581,7 @@
 	async function installFlutterVersion(): Promise<void> {
 		const version = flutterVersionToInstall.trim();
 		if (!version || !fvmState?.installed || fvmInstallStatus === 'running') return;
+		fvmReleaseMenuOpen = false;
 		fvmError = '';
 		fvmInstallLines = [];
 		fvmInstallStatus = 'running';
@@ -798,6 +832,8 @@
 
 </script>
 
+<svelte:window onpointerdown={onFvmReleasePointerDown} />
+
 
 <Modal
 	bind:isOpen
@@ -1036,19 +1072,64 @@
 									{/if}
 									<div class="flex flex-col sm:flex-row gap-2">
 										<label class="sr-only" for="fvm-install-version">Flutter version to install</label>
-										<input
-											id="fvm-install-version"
-											class="min-w-0 flex-1 h-10 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
-											bind:value={flutterVersionToInstall}
-											list="fvm-available-releases"
-											placeholder="Search releases or enter a version"
-											disabled={fvmInstallStatus === 'running'}
-										/>
-										<datalist id="fvm-available-releases">
-											{#each fvmState.availableVersions as release (`${release.channel}:${release.version}`)}
-												<option value={release.version} label={`${release.channel}${release.releaseDate ? ` · ${release.releaseDate.slice(0, 10)}` : ''}`}></option>
-											{/each}
-										</datalist>
+										<div bind:this={fvmReleasePickerRoot} class="relative min-w-0 flex-1">
+											<input
+												id="fvm-install-version"
+												bind:this={fvmReleaseInput}
+												class="w-full h-10 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+												bind:value={flutterVersionToInstall}
+												placeholder="Search releases or enter a version"
+												role="combobox"
+												aria-autocomplete="list"
+												aria-haspopup="listbox"
+												aria-controls={fvmReleaseMenuOpen ? 'fvm-release-options' : undefined}
+												aria-expanded={fvmReleaseMenuOpen}
+												onfocus={() => {
+													if (fvmReleaseFocusAfterSelection) {
+														fvmReleaseFocusAfterSelection = false;
+														return;
+													}
+													if (fvmInstallStatus !== 'running') fvmReleaseMenuOpen = true;
+												}}
+												onclick={() => {
+													if (fvmInstallStatus !== 'running') fvmReleaseMenuOpen = true;
+												}}
+												oninput={() => {
+													if (fvmInstallStatus !== 'running') fvmReleaseMenuOpen = true;
+												}}
+												disabled={fvmInstallStatus === 'running'}
+											/>
+											{#if fvmReleaseMenuOpen}
+												<div
+													use:portal
+													use:anchoredPopover={{ anchor: fvmReleaseInput, onClose: closeFvmReleasePicker, maxHeight: 320, gap: 6 }}
+													style="position: fixed; z-index: 9999;"
+													class="w-80 max-w-[calc(100vw-1rem)] overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-xl"
+													transition:scale={{ duration: 130, easing: cubicOut, start: 0.97, opacity: 0 }}
+												>
+													<div id="fvm-release-options" class="max-h-[320px] overflow-y-auto py-1" role="listbox" aria-label="Available Flutter releases">
+														{#if fvmReleaseOptions.length === 0}
+															<p class="px-3 py-3 text-xs text-slate-500 dark:text-slate-400">No releases match. Enter a version above to install it.</p>
+														{:else}
+															{#each fvmReleaseOptions as release (`${release.channel}:${release.version}`)}
+																<button
+																	type="button"
+																	role="option"
+																	aria-selected={flutterVersionToInstall === release.version}
+																	data-popover-item
+																	onpointerdown={(event) => event.preventDefault()}
+																	onclick={() => selectFvmRelease(release.version)}
+																	class="block w-full px-3 py-2 text-left hover:bg-slate-100 dark:hover:bg-slate-700 focus-visible:outline-none focus-visible:bg-slate-100 dark:focus-visible:bg-slate-700"
+																>
+																	<span class="block text-sm font-medium text-slate-800 dark:text-slate-200">{release.version}</span>
+																	<span class="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">{release.channel}{release.releaseDate ? ` · ${release.releaseDate.slice(0, 10)}` : ''}</span>
+																</button>
+															{/each}
+														{/if}
+													</div>
+												</div>
+											{/if}
+										</div>
 										<button
 											type="button"
 											class="h-10 px-3 py-2 rounded-lg bg-violet-600 text-white text-xs font-medium hover:bg-violet-700 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
