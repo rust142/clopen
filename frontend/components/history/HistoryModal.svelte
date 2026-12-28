@@ -226,7 +226,7 @@
 				const bTime = b.last_message_at || b.started_at;
 				return new Date(bTime).getTime() - new Date(aTime).getTime();
 			});
-	});
+	);
 
 	// Refresh sessions from server each time the modal opens.
 	$effect(() => {
