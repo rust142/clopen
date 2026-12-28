@@ -522,10 +522,6 @@ export async function getToolStatus(tool: ToolId, options: { androidAvd?: Androi
 	return { tool, installed: true, version, source: resolved };
 }
 
-function mobileRoot(): string | null {
-	return getMobileInstallRoot();
-}
-
 async function mobileToolStatus(tool: ToolId, androidAvd = DEFAULT_ANDROID_AVD): Promise<ToolStatus> {
 	if (tool === 'mobile-fvm' || tool === 'mobile-flutter-version') {
 		const binary = resolveFvmBinary();
@@ -534,15 +530,11 @@ async function mobileToolStatus(tool: ToolId, androidAvd = DEFAULT_ANDROID_AVD):
 	if (tool === 'mobile-android-avd') {
 		return { tool, installed: isAndroidAvdInstalled(androidAvd), version: null, source: null };
 	}
-	const root = mobileRoot();
 	const windows = process.platform === 'win32';
-	const javaRoot = root ? join(root, 'jdk', '17') : null;
-	const java = javaRoot ? process.platform === 'darwin' ? join(javaRoot, 'Contents', 'Home', 'bin', 'java') : join(javaRoot, 'bin', windows ? 'java.exe' : 'java') : null;
-	const android = root ? join(root, 'bin', windows ? 'android.exe' : 'android') : null;
 	const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || defaultAndroidSdkPath();
 	const systemJava = systemJavaPath();
-	const javaSource = systemJava && existsSync(systemJava) ? systemJava : java && existsSync(java) ? java : null;
-	const androidSource = existingAndroidPackageManager() ?? (android && existsSync(android) ? android : null);
+	const javaSource = systemJava && existsSync(systemJava) ? systemJava : null;
+	const androidSource = existingAndroidPackageManager();
 	const hasApi37 = Boolean(sdk && (() => {
 		try {
 			return hasSdkPlatformName(readdirSync(join(sdk, 'platforms')), 37);
@@ -559,7 +551,6 @@ async function mobileToolStatus(tool: ToolId, androidAvd = DEFAULT_ANDROID_AVD):
 		tool === 'mobile-android-cli' ? androidSource :
 		(sdk ?? null);
 	let version: string | null = null;
-	if (tool === 'mobile-java' && javaRoot && javaSource === java) version = readJavaVersion(join(javaRoot, process.platform === 'darwin' ? 'Contents' : '', process.platform === 'darwin' ? 'Home' : '', 'release'));
 	if (!version && tool === 'mobile-android-cli' && androidSource) {
 		version = await runVersion(androidSource, basename(androidSource).toLowerCase().startsWith('sdkmanager') ? '--version' : '-V');
 	}
@@ -574,13 +565,20 @@ export function hasSdkPlatformName(platforms: string[], apiLevel: number): boole
 
 function systemJavaPath(): string | null {
 	const executable = process.platform === 'win32' ? 'java.exe' : 'java';
+	const homebrewJava = process.platform === 'darwin'
+		? [
+			'/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home/bin/java',
+			'/usr/local/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home/bin/java'
+		]
+		: [];
+	const userJava = process.platform === 'linux' ? [join(homedir(), 'jdk', '17', 'bin', executable)] : [];
 	const studioJava = process.platform === 'darwin'
 		? ['/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/java', join(homedir(), 'Applications', 'Android Studio.app', 'Contents', 'jbr', 'Contents', 'Home', 'bin', 'java')]
 		: process.platform === 'win32'
 			? [process.env.ProgramFiles ? join(process.env.ProgramFiles, 'Android', 'Android Studio', 'jbr', 'bin', executable) : null]
 			: ['/opt/android-studio/jbr/bin/java', join(homedir(), 'android-studio', 'jbr', 'bin', 'java')];
 	const javaHome = process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin', executable) : null;
-	return [javaHome, resolveBinary('java'), ...studioJava].find((path) => path && existsSync(path)) ?? null;
+	return [javaHome, resolveBinary('java'), ...homebrewJava, ...userJava, ...studioJava].find((path) => path && existsSync(path)) ?? null;
 }
 
 function defaultAndroidSdkPath(): string | null {
@@ -590,19 +588,28 @@ function defaultAndroidSdkPath(): string | null {
 	return null;
 }
 
+function homebrewAndroidTool(name: 'sdkmanager' | 'avdmanager'): string | null {
+	if (process.platform !== 'darwin') return null;
+	return ['/opt/homebrew/bin', '/usr/local/bin']
+		.map((directory) => join(directory, name))
+		.find((path) => existsSync(path)) ?? null;
+}
+
 function existingAndroidPackageManager(): string | null {
 	const android = resolveBinary('android');
 	if (android) return android;
-	const onPath = resolveBinary('sdkmanager');
+	const onPath = resolveBinary('sdkmanager') ?? homebrewAndroidTool('sdkmanager');
 	if (onPath) return onPath;
 	const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || defaultAndroidSdkPath();
 	if (!sdk) return null;
+	const androidCli = join(sdk, 'cmdline-tools', 'latest', 'bin', process.platform === 'win32' ? 'android.exe' : 'android');
+	if (existsSync(androidCli)) return androidCli;
 	const manager = join(sdk, 'cmdline-tools', 'latest', 'bin', process.platform === 'win32' ? 'sdkmanager.bat' : 'sdkmanager');
 	return existsSync(manager) ? manager : null;
 }
 
 function existingAndroidSdkManager(): string | null {
-	const onPath = resolveBinary('sdkmanager');
+	const onPath = resolveBinary('sdkmanager') ?? homebrewAndroidTool('sdkmanager');
 	if (onPath) return onPath;
 	const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || defaultAndroidSdkPath();
 	if (!sdk) return null;
@@ -611,7 +618,7 @@ function existingAndroidSdkManager(): string | null {
 }
 
 function existingAndroidAvdManager(): string | null {
-	const onPath = resolveBinary('avdmanager');
+	const onPath = resolveBinary('avdmanager') ?? homebrewAndroidTool('avdmanager');
 	if (onPath) return onPath;
 	const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || defaultAndroidSdkPath();
 	if (!sdk) return null;
@@ -629,6 +636,8 @@ function existingAndroidEmulator(): string | null {
 }
 
 const FVM_RELEASES_URL = 'https://github.com/leoafarias/fvm/releases/latest';
+const TEMURIN_RELEASES_URL = 'https://github.com/adoptium/temurin17-binaries/releases/latest';
+const ANDROID_COMMAND_LINE_TOOLS_URL = 'https://developer.android.com/studio#command-line-tools-only';
 
 function resolveFvmPackageManager(name: 'brew' | 'choco'): string | null {
 	const onPath = resolveBinary(name);
@@ -651,6 +660,61 @@ function manualFvmRecipe(reason: string): Recipe {
 		missingPrereqs: [],
 		manualInstructions: [{ label: 'GitHub Releases', command: FVM_RELEASES_URL, docs: FVM_RELEASES_URL }]
 	};
+}
+
+function manualMobileRecipe(tool: 'mobile-java' | 'mobile-android-cli', reason: string, label: string, url: string): Recipe {
+	return { tool, autoInstallable: false, unavailableReason: reason, missingPrereqs: [], manualInstructions: [{ label, command: url, docs: url }] };
+}
+
+function resolveJavaInstallRecipe(script: string): Recipe {
+	if (process.platform === 'darwin') {
+		const brew = resolveFvmPackageManager('brew');
+		if (!brew) return manualMobileRecipe('mobile-java', 'Homebrew was not found. Install Temurin JDK 17 from GitHub Releases.', 'Temurin JDK 17 releases', TEMURIN_RELEASES_URL);
+		return {
+			tool: 'mobile-java', autoInstallable: true, missingPrereqs: [], manualInstructions: [],
+			command: [brew, 'install', 'openjdk@17'], displayCommand: 'brew install openjdk@17'
+		};
+	}
+	if (process.platform === 'win32') {
+		if (process.arch !== 'x64') return manualMobileRecipe('mobile-java', 'Chocolatey installs Temurin JDK 17 on Windows x64. Download the matching release from GitHub.', 'Temurin JDK 17 releases', TEMURIN_RELEASES_URL);
+		const choco = resolveFvmPackageManager('choco');
+		if (!choco) return manualMobileRecipe('mobile-java', 'Chocolatey was not found. Install Temurin JDK 17 from GitHub Releases.', 'Temurin JDK 17 releases', TEMURIN_RELEASES_URL);
+		return {
+			tool: 'mobile-java', autoInstallable: true, missingPrereqs: [], manualInstructions: [],
+			command: [choco, 'install', 'temurin17', '--yes', '--params=/ADDLOCAL=FeatureMain,FeatureEnvironment,FeatureJavaHome'],
+			displayCommand: 'choco install temurin17 --yes'
+		};
+	}
+	if (process.platform === 'linux') {
+		if (!resolveBinary('curl')) return manualMobileRecipe('mobile-java', 'The Temurin JDK installer requires curl. Install curl or download a release from GitHub.', 'Temurin JDK 17 releases', TEMURIN_RELEASES_URL);
+		return {
+			tool: 'mobile-java', autoInstallable: true, missingPrereqs: [], manualInstructions: [],
+			command: [process.execPath, script, 'java-curl'], displayCommand: 'curl · Temurin JDK 17'
+		};
+	}
+	return manualMobileRecipe('mobile-java', `Temurin JDK 17 is not auto-installable on ${process.platform}.`, 'Temurin JDK 17 releases', TEMURIN_RELEASES_URL);
+}
+
+function resolveAndroidCliInstallRecipe(script: string): Recipe {
+	if (process.platform === 'darwin') {
+		const brew = resolveFvmPackageManager('brew');
+		if (!brew) return manualMobileRecipe('mobile-android-cli', 'Homebrew was not found. Install Android SDK Command-line Tools from Google.', 'Android SDK Command-line Tools', ANDROID_COMMAND_LINE_TOOLS_URL);
+		return {
+			tool: 'mobile-android-cli', autoInstallable: true, missingPrereqs: [], manualInstructions: [],
+			command: [brew, 'install', '--cask', 'android-commandlinetools'],
+			displayCommand: 'brew install --cask android-commandlinetools'
+		};
+	}
+	if (process.platform === 'win32' || process.platform === 'linux') {
+		if (process.platform === 'linux' && !resolveBinary('curl')) {
+			return manualMobileRecipe('mobile-android-cli', 'Android Command-line Tools require curl on Linux.', 'Android SDK Command-line Tools', ANDROID_COMMAND_LINE_TOOLS_URL);
+		}
+		return {
+			tool: 'mobile-android-cli', autoInstallable: true, missingPrereqs: [], manualInstructions: [],
+			command: [process.execPath, script, 'android-cli'], displayCommand: 'Install Android CLI in the Android SDK'
+		};
+	}
+	return manualMobileRecipe('mobile-android-cli', `Android Command-line Tools are not auto-installable on ${process.platform}.`, 'Android SDK Command-line Tools', ANDROID_COMMAND_LINE_TOOLS_URL);
 }
 
 function resolveFvmInstallRecipe(script: string, installRoot: string | null): Recipe {
@@ -696,11 +760,6 @@ function resolveFvmInstallRecipe(script: string, installRoot: string | null): Re
 function readVersionFile(path: string | null): string | null {
 	if (!path) return null;
 	try { return readFileSync(path, 'utf8').trim().split(/\r?\n/, 1)[0] || null; } catch { return null; }
-}
-
-function readJavaVersion(path: string): string | null {
-	const value = readVersionFile(path);
-	return value?.match(/JAVA_VERSION="([^"]+)"/)?.[1] ?? null;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1128,6 +1187,8 @@ function resolveMobileRecipe(tool: ToolId, acceptLicenses: boolean, flutterVersi
 		if (resolveFvmBinary()) return { tool, autoInstallable: false, unavailableReason: 'FVM is already installed.', missingPrereqs: [], manualInstructions: [] };
 		return resolveFvmInstallRecipe(script, installRoot);
 	}
+	if (tool === 'mobile-java') return resolveJavaInstallRecipe(script);
+	if (tool === 'mobile-android-cli') return resolveAndroidCliInstallRecipe(script);
 	if (!installRoot && tool !== 'mobile-android-sdk') {
 		return { tool, autoInstallable: false, unavailableReason: 'Choose an install folder in Mobile Dev first.', missingPrereqs: [], manualInstructions: [] };
 	}

@@ -1271,7 +1271,7 @@
 								<p class="truncate font-mono" title={inspection.flutter.path ?? ''}>Location: {inspection.flutter.path ?? 'Unknown'}</p>
 							</div>
 						{/if}
-								<ToolInstallCard tool="mobile-fvm" title="FVM" description="Optional version manager for multiple Flutter SDKs" installAllowed={Boolean(installRoot)} />
+								<ToolInstallCard tool="mobile-fvm" title="FVM" description="Optional version manager for multiple Flutter SDKs" />
 							{:else if isLoadingFvm}
 								<div class="h-14 rounded-md bg-slate-200/70 dark:bg-slate-800/70 animate-pulse" aria-label="Checking FVM"></div>
 							{:else if fvmError}
@@ -1585,7 +1585,7 @@
 							{/if}
 						</section>
 						<div class="space-y-2.5" hidden={activeTab !== 'android'}>
-						<ToolInstallCard tool="mobile-java" title="Java / JDK 17" description="Temurin JDK 17" installAllowed={Boolean(installRoot)} />
+						<ToolInstallCard tool="mobile-java" title="Java / JDK 17" description="JDK 17" />
 						{#if !androidSdkReady}
 							{#if inspection?.androidCli.installed}
 								<label class="flex items-start gap-2.5 rounded-lg border border-amber-200 dark:border-amber-900/70 bg-amber-50 dark:bg-amber-950/30 p-3 text-xs leading-5 text-amber-900 dark:text-amber-200">
@@ -1600,7 +1600,7 @@
 									acceptLicenses={androidLicensesAccepted}
 								/>
 							{:else}
-								<ToolInstallCard tool="mobile-android-cli" title="Android Command-line Tools" description="Manage Android SDK packages." installAllowed={Boolean(installRoot)} />
+								<ToolInstallCard tool="mobile-android-cli" title="Android Command-line Tools" description="Manage Android SDK packages." />
 						{/if}
 						{/if}
 						{#if inspection}
