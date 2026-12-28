@@ -21,10 +21,12 @@ import { isElevated } from '$backend/utils/privilege';
 import { getClopenDir } from '$backend/utils/paths';
 import { resolveBinary, resolveBinaryWithRefresh } from '$backend/utils/cli';
 import { resolveStaticCurlAsset } from '$backend/utils/static-curl';
+import { DEFAULT_ANDROID_AVD, getAndroidAvdLabel, getAndroidAvdName, type AndroidAvdSelection } from '$shared/types/mobile-dev';
 import { getStackEnginesDir, readEngineSdkVersion, getRequiredSdkVersion } from './sdk-loader';
 import { engineCliInstallArg, engineCliTrustedPackages, getEngineCliSpec, getRequiredEngineCliSpec, resolveEngineCli } from './engine-cli';
 import { getMobileInstallRoot } from '../mobile-dev/config';
 import { resolveFvmBinary } from '../mobile-dev/fvm';
+import { isAndroidAvdInstalled } from '../mobile-dev/service';
 
 export type ToolId =
 	| 'git'
@@ -40,6 +42,7 @@ export type ToolId =
 	| 'mobile-java'
 	| 'mobile-android-cli'
 	| 'mobile-android-sdk'
+	| 'mobile-android-avd'
 	| 'mobile-fvm'
 	| 'mobile-flutter-version';
 
@@ -459,8 +462,8 @@ async function runVersion(binary: string, versionFlag = '--version'): Promise<st
 	}
 }
 
-export async function getToolStatus(tool: ToolId): Promise<ToolStatus> {
-	if (tool.startsWith('mobile-')) return mobileToolStatus(tool);
+export async function getToolStatus(tool: ToolId, options: { androidAvd?: AndroidAvdSelection } = {}): Promise<ToolStatus> {
+	if (tool.startsWith('mobile-')) return mobileToolStatus(tool, options.androidAvd);
 
 	if (tool === 'chrome') {
 		const resolved = getChromeExecutablePath();
@@ -523,10 +526,13 @@ function mobileRoot(): string | null {
 	return getMobileInstallRoot();
 }
 
-async function mobileToolStatus(tool: ToolId): Promise<ToolStatus> {
+async function mobileToolStatus(tool: ToolId, androidAvd = DEFAULT_ANDROID_AVD): Promise<ToolStatus> {
 	if (tool === 'mobile-fvm' || tool === 'mobile-flutter-version') {
 		const binary = resolveFvmBinary();
 		return { tool, installed: Boolean(binary), version: binary ? await runVersion(binary) : null, source: binary };
+	}
+	if (tool === 'mobile-android-avd') {
+		return { tool, installed: isAndroidAvdInstalled(androidAvd), version: null, source: null };
 	}
 	const root = mobileRoot();
 	const windows = process.platform === 'win32';
@@ -593,6 +599,33 @@ function existingAndroidPackageManager(): string | null {
 	if (!sdk) return null;
 	const manager = join(sdk, 'cmdline-tools', 'latest', 'bin', process.platform === 'win32' ? 'sdkmanager.bat' : 'sdkmanager');
 	return existsSync(manager) ? manager : null;
+}
+
+function existingAndroidSdkManager(): string | null {
+	const onPath = resolveBinary('sdkmanager');
+	if (onPath) return onPath;
+	const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || defaultAndroidSdkPath();
+	if (!sdk) return null;
+	const manager = join(sdk, 'cmdline-tools', 'latest', 'bin', process.platform === 'win32' ? 'sdkmanager.bat' : 'sdkmanager');
+	return existsSync(manager) ? manager : null;
+}
+
+function existingAndroidAvdManager(): string | null {
+	const onPath = resolveBinary('avdmanager');
+	if (onPath) return onPath;
+	const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || defaultAndroidSdkPath();
+	if (!sdk) return null;
+	const manager = join(sdk, 'cmdline-tools', 'latest', 'bin', process.platform === 'win32' ? 'avdmanager.bat' : 'avdmanager');
+	return existsSync(manager) ? manager : null;
+}
+
+function existingAndroidEmulator(): string | null {
+	const onPath = resolveBinary('emulator');
+	if (onPath) return onPath;
+	const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || defaultAndroidSdkPath();
+	if (!sdk) return null;
+	const emulator = join(sdk, 'emulator', process.platform === 'win32' ? 'emulator.exe' : 'emulator');
+	return existsSync(emulator) ? emulator : null;
 }
 
 function readVersionFile(path: string | null): string | null {
@@ -960,8 +993,8 @@ function pickLinuxChromeStrategy(
  * Result is platform- and privilege-aware: recipes that would fail
  * non-interactively are marked autoInstallable=false.
  */
-export async function resolveRecipe(tool: ToolId, options: { acceptLicenses?: boolean; flutterVersion?: string } = {}): Promise<Recipe> {
-	if (tool.startsWith('mobile-')) return resolveMobileRecipe(tool, options.acceptLicenses ?? false, options.flutterVersion);
+export async function resolveRecipe(tool: ToolId, options: { acceptLicenses?: boolean; flutterVersion?: string; androidAvd?: AndroidAvdSelection } = {}): Promise<Recipe> {
+	if (tool.startsWith('mobile-')) return resolveMobileRecipe(tool, options.acceptLicenses ?? false, options.flutterVersion, options.androidAvd);
 	switch (tool) {
 		case 'git': return resolveGitRecipe();
 		case 'chrome': return resolveChromeRecipe();
@@ -978,7 +1011,7 @@ export async function resolveRecipe(tool: ToolId, options: { acceptLicenses?: bo
 	throw new Error(`No install recipe for ${tool}`);
 }
 
-function resolveMobileRecipe(tool: ToolId, acceptLicenses: boolean, flutterVersion?: string): Recipe {
+function resolveMobileRecipe(tool: ToolId, acceptLicenses: boolean, flutterVersion?: string, androidAvd = DEFAULT_ANDROID_AVD): Recipe {
 	const script = join(import.meta.dir, '..', 'mobile-dev', 'install-cli.ts');
 	const component = tool === 'mobile-flutter-version' ? 'fvm-version' : tool.slice('mobile-'.length);
 	const installRoot = getMobileInstallRoot();
@@ -986,9 +1019,31 @@ function resolveMobileRecipe(tool: ToolId, acceptLicenses: boolean, flutterVersi
 		java: 'Java JDK 17',
 		'android-cli': 'Android command-line tools',
 		'android-sdk': 'Android SDK packages',
+		'android-avd': getAndroidAvdLabel(androidAvd),
 		fvm: 'FVM',
 		'flutter-version': `Flutter ${flutterVersion ?? 'version'}`
 	};
+	if (tool === 'mobile-android-avd') {
+		const avdName = getAndroidAvdName(androidAvd);
+		if (!existingAndroidSdkManager()) {
+			return { tool, autoInstallable: false, unavailableReason: 'Install Android Command-line Tools from the Android tab first.', missingPrereqs: [], manualInstructions: [] };
+		}
+		if (!existingAndroidAvdManager()) {
+			return { tool, autoInstallable: false, unavailableReason: 'Update Android Command-line Tools from the Android tab first.', missingPrereqs: [], manualInstructions: [] };
+		}
+		if (!existingAndroidEmulator()) {
+			return { tool, autoInstallable: false, unavailableReason: 'Install Android Emulator from the Android tab first.', missingPrereqs: [], manualInstructions: [] };
+		}
+		return {
+			tool,
+			autoInstallable: true,
+			missingPrereqs: [],
+			manualInstructions: [],
+			command: [process.execPath, script, 'android-avd', '', String(androidAvd.apiLevel), androidAvd.deviceId, ...(acceptLicenses ? ['--accept-licenses'] : [])],
+			cwd: getClopenDir(),
+			displayCommand: `Download system image and create ${avdName}`
+		};
+	}
 	if (tool === 'mobile-flutter-version') {
 		if (!resolveFvmBinary()) return { tool, autoInstallable: false, unavailableReason: 'Install FVM first.', missingPrereqs: [], manualInstructions: [] };
 		if (!flutterVersion || !/^(?:stable|beta|dev|\d+\.\d+\.\d+(?:[-+][\w.-]+)?)$/.test(flutterVersion)) {

@@ -1,10 +1,11 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
-import type { MobileDevInspection, MobileDevToolStatus } from '$shared/types/mobile-dev';
+import { basename, dirname, isAbsolute, join } from 'node:path';
+import { hasAndroidAvdSelection, type AndroidAvdProfile, type AndroidAvdSelection, type MobileDevInspection, type MobileDevToolStatus } from '$shared/types/mobile-dev';
 import { LocalCommandRunner } from '../host/runner';
 import { tryRun } from '../containers/runtime';
 import { resolveBinary } from '../utils/cli';
+import { getAndroidSystemImagePackage } from './system-images';
 import { getMobileInstallRoot } from './config';
 
 const runner = new LocalCommandRunner();
@@ -15,6 +16,20 @@ export function parseAvds(output: string): string[] {
 		.split(/\r?\n/)
 		.map((line) => line.trim())
 		.filter((line) => line.length > 0 && !/^available android virtual devices:?$/i.test(line));
+}
+
+export function parseAndroidAvdProfile(name: string, config: string): AndroidAvdProfile {
+	const properties = new Map(
+		config
+			.split(/\r?\n/)
+			.map((line) => line.match(/^\s*([^#=]+?)\s*=\s*(.*?)\s*$/))
+			.filter((match): match is RegExpMatchArray => match !== null)
+			.map((match) => [match[1].trim(), match[2].trim()])
+	);
+	const deviceId = properties.get('hw.device.name') || null;
+	const imagePath = properties.get('image.sysdir.1') || properties.get('target') || '';
+	const apiLevel = imagePath.match(/(?:^|[\\/])android-(\d+)(?:[.-][^\\/]+)?(?:[\\/]|$)/)?.[1];
+	return { name, deviceId, apiLevel: apiLevel ? Number(apiLevel) : null };
 }
 
 export function parseAndroidDevices(output: string): MobileDevInspection['devices'] {
@@ -38,6 +53,11 @@ export function parseEmulatorAvdName(output: string): string | null {
 
 export function parseToolVersion(output: string, pattern: RegExp): string | null {
 	return output.match(pattern)?.[1] ?? null;
+}
+
+export async function getAndroidAvdDownloadSize(apiLevel: number): Promise<{ abi: 'arm64-v8a' | 'x86_64'; downloadSizeBytes: number }> {
+	const { abi, downloadSizeBytes } = await getAndroidSystemImagePackage(apiLevel);
+	return { abi, downloadSizeBytes };
 }
 
 function readVersionFile(path: string | null): string | null {
@@ -75,6 +95,45 @@ function defaultSdkPath(): string | null {
 		return join(localAppData, 'Android', 'Sdk');
 	}
 	return null;
+}
+
+function androidAvdHome(): string {
+	return process.env.ANDROID_AVD_HOME || join(process.env.ANDROID_USER_HOME || join(homedir(), '.android'), 'avd');
+}
+
+function readAndroidAvdProfile(name: string): AndroidAvdProfile {
+	const avdHome = androidAvdHome();
+	const avdIni = join(avdHome, `${name}.ini`);
+	let configPaths = [join(avdHome, `${name}.avd`, 'config.ini')];
+	try {
+		const ini = readFileSync(avdIni, 'utf8');
+		const configuredPath = ini.match(/^path=(.+)$/m)?.[1]?.trim();
+		if (configuredPath) {
+			const androidUserHome = process.env.ANDROID_USER_HOME || join(homedir(), '.android');
+			const avdPath = isAbsolute(configuredPath) ? configuredPath : join(androidUserHome, configuredPath);
+			configPaths = [join(avdPath, 'config.ini'), ...configPaths];
+		}
+	} catch {
+		// Fall back to the standard AVD directory.
+	}
+	const configPath = configPaths.find((path) => existsSync(path));
+	if (!configPath) return { name, deviceId: null, apiLevel: null };
+	try {
+		return parseAndroidAvdProfile(name, readFileSync(configPath, 'utf8'));
+	} catch {
+		return { name, deviceId: null, apiLevel: null };
+	}
+}
+
+export function isAndroidAvdInstalled(selection: AndroidAvdSelection): boolean {
+	const avdHome = androidAvdHome();
+	let avdNames: string[];
+	try {
+		avdNames = readdirSync(avdHome).filter((entry) => entry.endsWith('.ini')).map((entry) => entry.slice(0, -4));
+	} catch {
+		return false;
+	}
+	return hasAndroidAvdSelection(avdNames.map(readAndroidAvdProfile), selection);
 }
 
 function resolveJavaPath(): string | null {
@@ -173,6 +232,7 @@ export async function inspectMobileDev(): Promise<MobileDevInspection> {
 		['platform-tools', 'platforms', 'build-tools', 'emulator', 'cmdline-tools'].some((directory) =>
 			existsSync(join(sdkPath, directory))
 		);
+	const avds = avdResult?.code === 0 ? parseAvds(avdResult.stdout) : [];
 
 	return {
 		installRoot: managedRoot,
@@ -199,7 +259,8 @@ export async function inspectMobileDev(): Promise<MobileDevInspection> {
 				emulatorPath,
 				parseToolVersion(emulatorOutput, /\bAndroid emulator version\s+([^\s]+)/i)
 			),
-			avds: avdResult?.code === 0 ? parseAvds(avdResult.stdout) : []
+			avds,
+			avdProfiles: avds.map(readAndroidAvdProfile)
 		},
 		java: toolStatus(
 			javaPath,

@@ -32,9 +32,15 @@ const TOOL_UNION = t.Union([
 	t.Literal('mobile-java'),
 	t.Literal('mobile-android-cli'),
 	t.Literal('mobile-android-sdk'),
+	t.Literal('mobile-android-avd'),
 	t.Literal('mobile-fvm'),
 	t.Literal('mobile-flutter-version'),
 ]);
+
+const ANDROID_AVD_SCHEMA = t.Object({
+	apiLevel: t.Union([t.Literal(35), t.Literal(36), t.Literal(37)]),
+	deviceId: t.Union([t.Literal('pixel_8'), t.Literal('pixel_8_pro'), t.Literal('pixel_10'), t.Literal('pixel_10_pro_xl'), t.Literal('pixel_tablet')])
+});
 
 const STATUS_UNION = t.Union([
 	t.Literal('running'),
@@ -49,7 +55,8 @@ export const stackInstallHandler = createRouter()
 		data: t.Object({
 			tool: TOOL_UNION,
 			acceptLicenses: t.Optional(t.Boolean()),
-			flutterVersion: t.Optional(t.String({ minLength: 1, maxLength: 80 }))
+			flutterVersion: t.Optional(t.String({ minLength: 1, maxLength: 80 })),
+			androidAvd: t.Optional(ANDROID_AVD_SCHEMA)
 		}),
 		response: t.Object({
 			sessionId: t.String(),
@@ -60,10 +67,10 @@ export const stackInstallHandler = createRouter()
 	}, async ({ data }) => {
 		debug.log('path', `install-start requested: tool=${data.tool}`);
 		try {
-			if (data.tool === 'mobile-android-sdk' && data.acceptLicenses !== true) {
+			if ((data.tool === 'mobile-android-sdk' || data.tool === 'mobile-android-avd') && data.acceptLicenses !== true) {
 				throw new Error('Accept the Android SDK licenses before installing packages.');
 			}
-			const session = await startInstall(data.tool, { acceptLicenses: data.acceptLicenses, flutterVersion: data.flutterVersion });
+			const session = await startInstall(data.tool, { acceptLicenses: data.acceptLicenses, flutterVersion: data.flutterVersion, androidAvd: data.androidAvd });
 			return {
 				sessionId: session.id,
 				tool: data.tool,

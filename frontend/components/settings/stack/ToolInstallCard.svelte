@@ -5,9 +5,10 @@
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
 	import ws from '$frontend/utils/ws';
 	import { getToolIcon } from '$shared/constants/tool-icons';
+	import type { AndroidAvdSelection } from '$shared/types/mobile-dev';
 	import type { TerminalViewerHandle } from '@myrialabs/ptykit/client';
 
-	type ToolId = 'git' | 'claude' | 'opencode' | 'copilot' | 'codex' | 'qwen' | 'pi' | 'cline' | 'grok-build' | 'chrome' | 'mobile-java' | 'mobile-android-cli' | 'mobile-android-sdk' | 'mobile-fvm' | 'mobile-flutter-version';
+	type ToolId = 'git' | 'claude' | 'opencode' | 'copilot' | 'codex' | 'qwen' | 'pi' | 'cline' | 'grok-build' | 'chrome' | 'mobile-java' | 'mobile-android-cli' | 'mobile-android-sdk' | 'mobile-android-avd' | 'mobile-fvm' | 'mobile-flutter-version';
 	type SessionStatus = 'running' | 'success' | 'failed' | 'cancelled';
 
 	interface ManualInstruction {
@@ -58,9 +59,10 @@
 		description: string;
 		installAllowed?: boolean;
 		acceptLicenses?: boolean;
+		androidAvd?: AndroidAvdSelection;
 	}
 
-	const { tool, title, description, installAllowed = true, acceptLicenses = false }: Props = $props();
+	const { tool, title, description, installAllowed = true, acceptLicenses = false, androidAvd }: Props = $props();
 
 	// Brand icon for this tool, resolved from the shared SSOT (engine icons reuse
 	// the ENGINES registry; Git/Chrome come from tool-icons.ts).
@@ -132,7 +134,7 @@
 		updateCheckState = 'idle';
 		latestVersion = null;
 		try {
-			const res = await ws.http('stack:status', { tool });
+			const res = await ws.http('stack:status', { tool, androidAvd });
 			status = res.status;
 			recipe = res.recipe;
 			if (res.activeSession && res.activeSession.status === 'running' && !sessionId) {
@@ -274,7 +276,7 @@
 		viewer?.clear();
 		await tick();
 		try {
-			const res = await ws.http('stack:install-start', { tool, acceptLicenses });
+			const res = await ws.http('stack:install-start', { tool, acceptLicenses, androidAvd });
 			sessionId = res.sessionId;
 		} catch (err: unknown) {
 			errorMessage = err instanceof Error ? err.message : 'Failed to start install';

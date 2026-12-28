@@ -3,10 +3,12 @@ import { Buffer } from 'node:buffer';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { ANDROID_AVD_API_OPTIONS, ANDROID_AVD_DEVICE_OPTIONS, getAndroidAvdLabel, getAndroidAvdName, type AndroidAvdSelection } from '$shared/types/mobile-dev';
+import { getAndroidSystemImagePackage } from './system-images';
 import { getMobileInstallRoot } from './config';
 import { runFvmInstall } from './fvm';
 
-type Component = 'java' | 'android-cli' | 'android-sdk' | 'fvm' | 'fvm-version';
+type Component = 'java' | 'android-cli' | 'android-sdk' | 'android-avd' | 'fvm' | 'fvm-version';
 let activeStaging: string | null = null;
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
@@ -154,6 +156,56 @@ async function installAndroidSdk(): Promise<void> {
 	log('Android SDK command-line tools, platform-tools, emulator, Android 17 Platform, and Build Tools installed.');
 }
 
+async function installAndroidAvd(): Promise<void> {
+	if (!process.argv.includes('--accept-licenses')) throw new Error('Accept the Android SDK licenses in Mobile Dev before installing a virtual device.');
+	const apiLevel = Number(process.argv[4]);
+	const deviceId = process.argv[5];
+	const api = ANDROID_AVD_API_OPTIONS.find((option) => option.apiLevel === apiLevel);
+	const device = ANDROID_AVD_DEVICE_OPTIONS.find((option) => option.deviceId === deviceId);
+	if (!api || !device) throw new Error('Choose a supported Android API and device profile in Mobile Dev.');
+	const selection: AndroidAvdSelection = { apiLevel: api.apiLevel, deviceId: device.deviceId };
+	const avdName = getAndroidAvdName(selection);
+	const avdLabel = getAndroidAvdLabel(selection);
+	const sdk = androidSdkPath();
+	const sdkmanagerName = process.platform === 'win32' ? 'sdkmanager.bat' : 'sdkmanager';
+	const avdmanagerName = process.platform === 'win32' ? 'avdmanager.bat' : 'avdmanager';
+	const emulatorName = process.platform === 'win32' ? 'emulator.exe' : 'emulator';
+	const sdkmanagerPath = join(sdk, 'cmdline-tools', 'latest', 'bin', sdkmanagerName);
+	const avdmanagerPath = join(sdk, 'cmdline-tools', 'latest', 'bin', avdmanagerName);
+	const emulatorPath = join(sdk, 'emulator', emulatorName);
+	const sdkmanager = existsSync(sdkmanagerPath) ? sdkmanagerPath : Bun.which('sdkmanager');
+	const avdmanager = existsSync(avdmanagerPath) ? avdmanagerPath : Bun.which('avdmanager');
+	const emulator = existsSync(emulatorPath) ? emulatorPath : Bun.which('emulator');
+	if (!sdkmanager || !avdmanager || !emulator) throw new Error('Install Android Command-line Tools and Android Emulator from the Android tab first.');
+
+	const avdList = Bun.spawn([emulator, '-list-avds'], { stdout: 'pipe', stderr: 'ignore', stdin: 'ignore' });
+	const [avdOutput, avdExitCode] = await Promise.all([new Response(avdList.stdout).text(), avdList.exited]);
+	if (avdExitCode !== 0) throw new Error('Could not check existing Android virtual devices.');
+	if (avdOutput.split(/\r?\n/).some((line) => line.trim() === avdName)) {
+		throw new Error(`${avdName} already exists. Select it from the emulator list.`);
+	}
+
+	const { packagePath: systemImage } = await getAndroidSystemImagePackage(selection.apiLevel);
+	const env = { ...process.env, ANDROID_HOME: sdk, ANDROID_SDK_ROOT: sdk };
+	log(`Downloading ${avdLabel} system image...`);
+	const packageInstall = Bun.spawn([sdkmanager, `--sdk_root=${sdk}`, systemImage], {
+		stdin: 'pipe', stdout: 'inherit', stderr: 'inherit', env
+	});
+	packageInstall.stdin.write(`${Array(32).fill('y').join('\n')}\n`);
+	packageInstall.stdin.end();
+	if ((await packageInstall.exited) !== 0) throw new Error('Android system image installation failed. Review Android CLI output.');
+
+	log(`Creating ${avdName}...`);
+	const avdCreate = Bun.spawn([
+		avdmanager, 'create', 'avd', '-n', avdName,
+		'-k', systemImage, '-d', selection.deviceId
+	], { stdin: 'pipe', stdout: 'inherit', stderr: 'inherit', env });
+	avdCreate.stdin.write('no\n');
+	avdCreate.stdin.end();
+	if ((await avdCreate.exited) !== 0) throw new Error('Android virtual device creation failed. Review Android CLI output.');
+	log(`${avdLabel} is ready in the emulator list.`);
+}
+
 function fvmAssetName(version: string): string {
 	const platform = process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux';
 	const arch = process.arch === 'arm64' ? 'arm64' : process.arch === 'x64' ? 'x64' : null;
@@ -226,6 +278,7 @@ async function main(): Promise<void> {
 			case 'java': await installJava(staging); break;
 			case 'android-cli': await installAndroidCli(staging); break;
 			case 'android-sdk': await installAndroidSdk(); break;
+			case 'android-avd': await installAndroidAvd(); break;
 			case 'fvm': await installFvm(staging); break;
 			case 'fvm-version': await installFvmVersion(); break;
 			default: throw new Error('Unknown mobile tool install target.');
