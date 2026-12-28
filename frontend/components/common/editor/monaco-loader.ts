@@ -168,7 +168,7 @@ export function getModelViewState(
 }
 
 function configureCompilerOptions(monaco: typeof Monaco) {
-	const ts = monaco.typescript;
+	const ts = monaco.languages.typescript;
 	const compilerOptions = {
 		target: ts.ScriptTarget.Latest,
 		module: ts.ModuleKind.ESNext,
@@ -190,13 +190,13 @@ function configureDiagnostics(monaco: typeof Monaco) {
 		noSyntaxValidation: false,
 		noSuggestionDiagnostics: true,
 	};
-	monaco.typescript.typescriptDefaults.setDiagnosticsOptions(tsDiagnostics);
-	monaco.typescript.javascriptDefaults.setDiagnosticsOptions(tsDiagnostics);
+	monaco.languages.typescript.typescriptDefaults.setDiagnosticsOptions(tsDiagnostics);
+	monaco.languages.typescript.javascriptDefaults.setDiagnosticsOptions(tsDiagnostics);
 
-	monaco.json.jsonDefaults.setDiagnosticsOptions({ validate: false });
-	monaco.css.cssDefaults.setOptions({ validate: false });
-	monaco.css.scssDefaults.setOptions({ validate: false });
-	monaco.css.lessDefaults.setOptions({ validate: false });
+	monaco.languages.json.jsonDefaults.setDiagnosticsOptions({ validate: false });
+	monaco.languages.css.cssDefaults.setOptions({ validate: false });
+	monaco.languages.css.scssDefaults.setOptions({ validate: false });
+	monaco.languages.css.lessDefaults.setOptions({ validate: false });
 }
 
 let sqlProviderDisposable: Monaco.IDisposable | null = null;
