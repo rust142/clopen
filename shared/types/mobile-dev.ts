@@ -1,3 +1,44 @@
+export const ANDROID_AVD_API_OPTIONS = [
+	{ apiLevel: 35, label: 'Android 15 (API 35)' },
+	{ apiLevel: 36, label: 'Android 16 (API 36)' },
+	{ apiLevel: 37, label: 'Android 17 (API 37)' }
+] as const;
+
+export const ANDROID_AVD_DEVICE_OPTIONS = [
+	{ deviceId: 'pixel_8', label: 'Pixel 8' },
+	{ deviceId: 'pixel_8_pro', label: 'Pixel 8 Pro' },
+	{ deviceId: 'pixel_10', label: 'Pixel 10' },
+	{ deviceId: 'pixel_10_pro_xl', label: 'Pixel 10 Pro XL' },
+	{ deviceId: 'pixel_tablet', label: 'Pixel Tablet' }
+] as const;
+
+export type AndroidAvdSelection = {
+	apiLevel: (typeof ANDROID_AVD_API_OPTIONS)[number]['apiLevel'];
+	deviceId: (typeof ANDROID_AVD_DEVICE_OPTIONS)[number]['deviceId'];
+};
+
+export interface AndroidAvdProfile {
+	name: string;
+	deviceId: string | null;
+	apiLevel: number | null;
+}
+
+export function hasAndroidAvdSelection(profiles: readonly AndroidAvdProfile[], selection: AndroidAvdSelection): boolean {
+	return profiles.some((profile) => profile.deviceId === selection.deviceId && profile.apiLevel === selection.apiLevel);
+}
+
+export const DEFAULT_ANDROID_AVD: AndroidAvdSelection = { apiLevel: 37, deviceId: 'pixel_8' };
+
+export function getAndroidAvdName(selection: AndroidAvdSelection): string {
+	return `Clopen_${selection.deviceId}_API_${selection.apiLevel}`;
+}
+
+export function getAndroidAvdLabel(selection: AndroidAvdSelection): string {
+	const device = ANDROID_AVD_DEVICE_OPTIONS.find((option) => option.deviceId === selection.deviceId);
+	const api = ANDROID_AVD_API_OPTIONS.find((option) => option.apiLevel === selection.apiLevel);
+	return `${device?.label ?? selection.deviceId} · ${api?.label ?? `API ${selection.apiLevel}`}`;
+}
+
 export interface MobileDevToolStatus {
 	installed: boolean;
 	version: string | null;
@@ -11,7 +52,7 @@ export interface MobileDevInspection {
 	androidStudio: MobileDevToolStatus;
 	androidSdk: MobileDevToolStatus & { platforms: string[]; buildTools: string[] };
 	adb: MobileDevToolStatus;
-	emulator: MobileDevToolStatus & { avds: string[] };
+	emulator: MobileDevToolStatus & { avds: string[]; avdProfiles: AndroidAvdProfile[] };
 	java: MobileDevToolStatus;
 	devices: Array<{ serial: string; status: string; model: string | null; emulator: boolean }>;
 }

@@ -23,6 +23,7 @@ import { ws } from '$backend/utils/ws';
 import { getCleanSpawnEnv } from '$backend/utils/env';
 import { refreshProcessPath } from '$backend/utils/path-enrich';
 import { ensureCurlAvailable } from '$backend/utils/static-curl';
+import type { AndroidAvdSelection } from '$shared/types/mobile-dev';
 import type { Recipe, ToolId } from './install-recipes';
 import { chromeLinuxLibrariesCommand, getChromeExecutablePath, knownStackEnginePackages, missingChromeLibraries, removeIncompleteChromeBuilds, resolveRecipe } from './install-recipes';
 import { ensureStackProject, staleStackDependencies, sweepOrphanedModules } from './stack-project';
@@ -392,7 +393,7 @@ async function removeStackDependencies(session: Session, cwd: string, env: Recor
  * install clopen starts itself (startup repair) is as visible and cancellable
  * as one started from Settings → Stack.
  */
-export async function startInstall(tool: ToolId, options: { acceptLicenses?: boolean; flutterVersion?: string } = {}): Promise<Session> {
+export async function startInstall(tool: ToolId, options: { acceptLicenses?: boolean; flutterVersion?: string; androidAvd?: AndroidAvdSelection } = {}): Promise<Session> {
 	await refreshProcessPath();
 
 	const existing = activeByTool.get(tool);

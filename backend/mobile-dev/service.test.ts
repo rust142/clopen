@@ -1,14 +1,26 @@
 import { describe, expect, test } from 'bun:test';
-import { parseAndroidDevices, parseAvds, parseEmulatorAvdName, parseToolVersion } from './service';
+import { parseAndroidAvdProfile, parseAndroidDevices, parseAvds, parseEmulatorAvdName, parseToolVersion } from './service';
+import { parseAndroidSystemImagePackage } from './system-images';
 import { parseFvmReleases, parseFvmVersions } from './fvm';
 import { parseFlutterPubspec, parseMakefileTargets } from './project';
 import { buildPosixEnvironmentLines } from './environment';
 import { buildFlutterRunCommand, parseFlutterRunArguments } from './flutter-run';
+import { hasAndroidAvdSelection } from '$shared/types/mobile-dev';
 import { matchesFlutterVersionConstraint, recommendFlutterVersions } from '$shared/utils/flutter-version-constraint';
 
 describe('mobile development probes', () => {
 	test('parses AVD names and ignores empty lines', () => {
 		expect(parseAvds('\r\nPixel_8_API_35\r\nSmall phone\n')).toEqual(['Pixel_8_API_35', 'Small phone']);
+	});
+
+	test('reads AVD hardware profile and Android API from config', () => {
+		const profile = parseAndroidAvdProfile('Pixel_10_Pro_XL', [
+			'hw.device.name=pixel_10_pro_xl',
+			'image.sysdir.1=system-images/android-37.0/google_apis_playstore_ps16k/arm64-v8a/'
+		].join('\n'));
+		expect(profile).toEqual({ name: 'Pixel_10_Pro_XL', deviceId: 'pixel_10_pro_xl', apiLevel: 37 });
+		expect(hasAndroidAvdSelection([profile], { deviceId: 'pixel_10_pro_xl', apiLevel: 37 })).toBe(true);
+		expect(hasAndroidAvdSelection([profile], { deviceId: 'pixel_10_pro_xl', apiLevel: 36 })).toBe(false);
 	});
 
 	test('parses connected Android devices without losing status or model', () => {
@@ -21,6 +33,19 @@ describe('mobile development probes', () => {
 	test('reads the selected AVD name from the Android Emulator console response', () => {
 		expect(parseEmulatorAvdName('Pixel_8_API_35\r\nOK\r\n')).toBe('Pixel_8_API_35');
 		expect(parseEmulatorAvdName('OK\n')).toBeNull();
+	});
+
+	test('chooses newest Android system image extension and full archive size for host ABI', () => {
+		const xml = '<sdk-sys-img>' +
+			'<remotePackage path="system-images;android-37.0;google_apis;arm64-v8a"><api-level>37.0</api-level><extension-level>22</extension-level><archives><archive><complete><size>2104098168</size></complete></archive></archives></remotePackage>' +
+			'<remotePackage path="system-images;android-37.2;google_apis;x86_64"><api-level>37.2</api-level><extension-level>24</extension-level><archives><archive><complete><size>2509408975</size></complete></archive></archives></remotePackage>' +
+			'<remotePackage path="system-images;android-37.2;google_apis;arm64-v8a"><api-level>37.2</api-level><extension-level>24</extension-level><archives><archive><complete><size>2365014591</size></complete></archive></archives></remotePackage>' +
+			'</sdk-sys-img>';
+		expect(parseAndroidSystemImagePackage(xml, 37, 'arm64-v8a')).toEqual({
+			packagePath: 'system-images;android-37.2;google_apis;arm64-v8a',
+			downloadSizeBytes: 2_365_014_591
+		});
+		expect(parseAndroidSystemImagePackage(xml, 36, 'arm64-v8a')).toBeNull();
 	});
 
 	test('quotes shell environment paths with spaces and apostrophes', () => {

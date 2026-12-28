@@ -6,13 +6,18 @@ function configPath(): string {
 	return join(getClopenDir(), 'mobile-dev', 'config.json');
 }
 
-export function getMobileInstallRoot(): string | null {
+function defaultMobileInstallRoot(): string {
+	return join(getClopenDir(), 'mobile-dev', 'tools');
+}
+
+export function getMobileInstallRoot(): string {
 	try {
 		const value = JSON.parse(readFileSync(configPath(), 'utf8')) as { installRoot?: unknown };
-		return typeof value.installRoot === 'string' && isAbsolute(value.installRoot) ? value.installRoot : null;
+		if (typeof value.installRoot === 'string' && isAbsolute(value.installRoot)) return value.installRoot;
 	} catch {
-		return null;
+		return defaultMobileInstallRoot();
 	}
+	return defaultMobileInstallRoot();
 }
 
 export function setMobileInstallRoot(path: string): string {

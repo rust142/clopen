@@ -8,6 +8,7 @@
 	import { projectState } from '$frontend/stores/core/projects.svelte';
 	import { mobileDevState, setMobileDevProjectTarget } from '$frontend/stores/features/mobile-dev.svelte';
 	import { cleanTerminalOutput, processAnsiCodes } from '$frontend/utils/terminal-formatter';
+import { ANDROID_AVD_API_OPTIONS, ANDROID_AVD_DEVICE_OPTIONS, DEFAULT_ANDROID_AVD, getAndroidAvdLabel, getAndroidAvdName, type AndroidAvdSelection } from '$shared/types/mobile-dev';
 	import type {
 		MobileDevEnvironmentStatus,
 		MobileDevInspection,
@@ -34,6 +35,13 @@
 	let runArguments = $state('');
 	let selectedMakeTarget = $state('');
 	let selectedAvd = $state('');
+	let selectedAndroidApiLevel = $state<AndroidAvdSelection['apiLevel']>(DEFAULT_ANDROID_AVD.apiLevel);
+	let selectedAndroidDeviceId = $state<AndroidAvdSelection['deviceId']>(DEFAULT_ANDROID_AVD.deviceId);
+	let isInstallingAndroidAvd = $state(false);
+	let androidAvdDownloadSize = $state<{ apiLevel: AndroidAvdSelection['apiLevel']; abi: 'arm64-v8a' | 'x86_64'; bytes: number } | null>(null);
+	let isLoadingAndroidAvdSize = $state(false);
+	let androidAvdSizeError = $state('');
+	let androidAvdSizeRequest = 0;
 	let emulatorStatus = $state({ running: false, ready: false });
 	let emulatorStatusKnown = $state(false);
 	let emulatorStatusCheckFailed = $state(false);
@@ -60,7 +68,6 @@
 	let environmentError = $state('');
 	let androidLicensesAccepted = $state(false);
 	let installRoot = $state<string | null>(null);
-	let pathPickerOpen = $state(false);
 	let projectPathPickerOpen = $state(false);
 	let flutterVersionToInstall = $state('stable');
 	let selectedGlobalVersion = $state('');
@@ -132,7 +139,48 @@
 		projectScan?.isFlutterProject && (fvmState?.installed || inspection?.flutter.installed)
 	));
 	const canInstallAndroidSdk = $derived(Boolean(androidLicensesAccepted && inspection?.androidCli.installed));
-	const needsInstallRoot = $derived(Boolean(inspection && fvmState && (!fvmState.installed || !inspection.java.installed || !inspection.androidCli.installed)));
+	const canInstallAndroidAvd = $derived(Boolean(
+		androidLicensesAccepted && inspection?.androidCli.installed && inspection?.emulator.installed && androidAvdDownloadSize?.apiLevel === selectedAndroidApiLevel
+	));
+	const selectedAndroidAvd = $derived({ apiLevel: selectedAndroidApiLevel, deviceId: selectedAndroidDeviceId });
+	const selectedAndroidAvdName = $derived(getAndroidAvdName(selectedAndroidAvd));
+	const selectedAndroidAvdLabel = $derived(getAndroidAvdLabel(selectedAndroidAvd));
+	const selectedAndroidAvdMatches = $derived(
+		inspection?.emulator.avdProfiles.filter((profile) => profile.deviceId === selectedAndroidDeviceId && profile.apiLevel === selectedAndroidApiLevel) ?? []
+	);
+	const selectedAndroidAvdInstalled = $derived(selectedAndroidAvdMatches.length > 0);
+	const selectedAndroidAvdRunSelected = $derived(selectedAndroidAvdMatches.some((profile) => profile.name === selectedAvd));
+	const formatAndroidDownloadSize = (bytes: number): string => {
+		const gibibytes = bytes / 1024 ** 3;
+		if (gibibytes >= 1) return `${gibibytes.toFixed(1)} GiB`;
+		return `${Math.round(bytes / 1024 ** 2)} MiB`;
+	};
+
+	const refreshAndroidAvdDownloadSize = async (apiLevel: AndroidAvdSelection['apiLevel'] = selectedAndroidApiLevel): Promise<void> => {
+		const currentRequest = ++androidAvdSizeRequest;
+		androidAvdDownloadSize = null;
+		androidAvdSizeError = '';
+		isLoadingAndroidAvdSize = true;
+		try {
+			const result = await ws.http('mobile-dev:avd-download-size', { apiLevel });
+			if (currentRequest !== androidAvdSizeRequest) return;
+			androidAvdDownloadSize = { apiLevel, abi: result.abi, bytes: result.downloadSizeBytes };
+		} catch {
+			if (currentRequest === androidAvdSizeRequest) androidAvdSizeError = 'Could not read the image size. Check your connection and try again.';
+		} finally {
+			if (currentRequest === androidAvdSizeRequest) isLoadingAndroidAvdSize = false;
+		}
+	};
+	const syncAndroidAvdProfile = (avdName: string): void => {
+		const profile = inspection?.emulator.avdProfiles.find((entry) => entry.name === avdName);
+		if (!profile || profile.deviceId === null || profile.apiLevel === null) return;
+		const device = ANDROID_AVD_DEVICE_OPTIONS.find((option) => option.deviceId === profile.deviceId);
+		const version = ANDROID_AVD_API_OPTIONS.find((option) => option.apiLevel === profile.apiLevel);
+		if (!device || !version) return;
+		selectedAndroidDeviceId = device.deviceId;
+		selectedAndroidApiLevel = version.apiLevel;
+		if (activeTab === 'android') void refreshAndroidAvdDownloadSize(version.apiLevel);
+	};
 	const androidSdkReady = $derived(
 		Boolean(
 			inspection?.androidSdk.installed &&
@@ -160,6 +208,7 @@
 				emulatorStatusKnown = false;
 				emulatorStatusCheckFailed = false;
 			}
+			if (activeTab !== 'android') syncAndroidAvdProfile(selectedAvd);
 			setMobileDevProjectTarget(mobileDevState.projectTarget.projectId, mobileDevState.projectTarget.folderPath, selectedAvd);
 			void refreshEmulatorStatus(selectedAvd);
 		} catch (cause) {
@@ -209,6 +258,21 @@
 			// Keep the last known activity state if the mobile probe is unavailable.
 		}
 	}
+
+	const selectAvd = (avdName: string): void => {
+		selectedAvd = avdName;
+		emulatorStatusKnown = false;
+		emulatorStatusCheckFailed = false;
+		syncAndroidAvdProfile(avdName);
+		setMobileDevProjectTarget(
+			mobileDevState.projectTarget.projectId,
+			mobileDevState.projectTarget.folderPath,
+			avdName,
+			runArguments,
+			selectedMakeTarget
+		);
+		void refreshEmulatorStatus(avdName);
+	};
 
 	async function refreshFvm(): Promise<void> {
 		isLoadingFvm = true;
@@ -451,21 +515,6 @@
 		}
 	}
 
-	async function chooseInstallRoot(path: string): Promise<void> {
-		pathPickerOpen = false;
-		error = '';
-		try {
-			const result = await ws.http('mobile-dev:set-install-root', { path });
-			installRoot = result.installRoot;
-			notice = `Install path: ${result.installRoot}`;
-			await refresh();
-			await refreshFvm();
-			await refreshEnvironment();
-		} catch (cause) {
-			error = cause instanceof Error ? cause.message : String(cause);
-		}
-	}
-
 	async function installFlutterVersion(): Promise<void> {
 		const version = flutterVersionToInstall.trim();
 		if (!version || !fvmState?.installed || fvmInstallStatus === 'running') return;
@@ -679,6 +728,10 @@
 	onMount(() => {
 		const cleanups = [
 			ws.on('stack:install-started', (event) => {
+				if (event.tool === 'mobile-android-avd') {
+					isInstallingAndroidAvd = true;
+					return;
+				}
 				if (event.tool !== 'mobile-flutter-version') return;
 				fvmInstallSessionId = event.sessionId;
 				fvmInstallStatus = 'running';
@@ -689,12 +742,19 @@
 				fvmInstallLines = [...fvmInstallLines.slice(-119), event.line];
 			}),
 			ws.on('stack:install-finished', (event) => {
+				if (event.tool === 'mobile-android-avd') isInstallingAndroidAvd = false;
 				if (event.tool === 'mobile-flutter-version' && event.sessionId === fvmInstallSessionId) {
 					fvmInstallStatus = event.status;
 					if (event.status === 'success') {
 						selectedGlobalVersion = flutterVersionToInstall.trim();
 						void refreshFvm();
 					}
+				}
+				if (event.status === 'success' && event.tool === 'mobile-android-avd') {
+					const installedAvdName = getAndroidAvdName(selectedAndroidAvd);
+					void refresh().then(() => {
+						if (inspection?.emulator.avds.includes(installedAvdName)) selectAvd(installedAvdName);
+					});
 				}
 				if (event.status === 'success' && (event.tool === 'mobile-android-cli' || event.tool === 'mobile-android-sdk' || event.tool === 'mobile-java' || event.tool === 'mobile-fvm')) {
 					void refresh();
@@ -724,7 +784,7 @@
 				<Icon name="lucide:smartphone" class="w-4 h-4 shrink-0 text-violet-600 dark:text-violet-400" />
 				<div class="min-w-0">
 					<h2 id="mobile-dev-title" class="text-sm font-bold text-slate-900 dark:text-slate-100">Mobile Dev</h2>
-					<p class="text-xs text-slate-500 dark:text-slate-400">Flutter · Android Emulator</p>
+					<p class="text-xs text-slate-500 dark:text-slate-400">Flutter and Android tools</p>
 				</div>
 			</div>
 			<div class="flex items-center gap-1">
@@ -780,7 +840,10 @@
 				? 'px-3 py-2.5 border-b-2 border-violet-600 text-sm font-medium text-violet-700 dark:text-violet-300'
 				: 'px-3 py-2.5 border-b-2 border-transparent text-sm font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}
 			aria-pressed={activeTab === 'android'}
-			onclick={() => (activeTab = 'android')}
+			onclick={() => {
+				activeTab = 'android';
+				void refreshAndroidAvdDownloadSize();
+			}}
 		>
 			Android
 			</button>
@@ -811,17 +874,7 @@
 						class="min-w-0 flex-1 h-10 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-800 dark:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 disabled:opacity-60"
 						bind:value={selectedAvd}
 						disabled={!inspection || inspection.emulator.avds.length === 0 || isLoading || isLaunching || isStoppingEmulator}
-						onchange={(event) => {
-							emulatorStatusKnown = false;
-							emulatorStatusCheckFailed = false;
-							setMobileDevProjectTarget(
-								mobileDevState.projectTarget.projectId,
-								mobileDevState.projectTarget.folderPath,
-								event.currentTarget.value,
-								runArguments
-							);
-							void refreshEmulatorStatus(event.currentTarget.value);
-						}}
+						onchange={(event) => selectAvd(event.currentTarget.value)}
 					>
 						{#if !inspection || inspection.emulator.avds.length === 0}
 							<option value="">No AVDs found</option>
@@ -864,7 +917,7 @@
 				</div>
 				{#if inspection && inspection.emulator.avds.length === 0}
 					<p class="mt-2 text-xs leading-5 text-slate-500 dark:text-slate-400">
-						No virtual devices found. Create one in Android Studio → Device Manager.
+						No virtual devices found. Install one from the Android tab.
 					</p>
 				{/if}
 				{#if inspection?.devices.length}
@@ -885,7 +938,7 @@
 			<section aria-labelledby={activeTab === 'android' ? 'mobile-dev-sdk-heading' : 'mobile-dev-project-heading'}>
 				<div class="mb-3" hidden={activeTab !== 'android'}>
 					<h3 id="mobile-dev-sdk-heading" class="text-sm font-semibold text-slate-900 dark:text-slate-100">Android toolchain</h3>
-					<p class="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">Install missing tools when needed. Android SDK keeps its current location.</p>
+					<p class="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">Install missing tools here. The Android SDK stays in its current folder.</p>
 				</div>
 				{#if inspection}
 					<div class="mb-3 border-y border-slate-200 dark:border-slate-800 py-3 space-y-2 text-xs" hidden={activeTab !== 'android'}>
@@ -902,24 +955,6 @@
 					</div>
 				{:else if isLoading}
 					<div class="h-16 mb-3 rounded-md bg-slate-200/70 dark:bg-slate-800/70 animate-pulse" hidden={activeTab !== 'android'} aria-label="Checking Android SDK"></div>
-				{/if}
-				{#if needsInstallRoot || installRoot}
-				<div class="flex flex-col sm:flex-row sm:items-center gap-2 mb-3" hidden={activeTab !== 'android'}>
-					<div class="min-w-0 flex-1">
-						<p class="text-xs font-medium text-slate-700 dark:text-slate-300">Install location for missing tools</p>
-						<p class="mt-1 text-xs text-slate-500 dark:text-slate-400 font-mono truncate" title={installRoot ?? ''}>
-							{installRoot ?? 'Choose a folder'}
-						</p>
-					</div>
-					<button
-						type="button"
-						class="inline-flex items-center justify-center gap-2 h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
-						onclick={() => (pathPickerOpen = true)}
-					>
-						<Icon name="lucide:folder-open" class="w-3.5 h-3.5" />
-						Choose folder
-					</button>
-				</div>
 				{/if}
 				{#key installRoot}
 					<div class="space-y-2.5">
@@ -938,10 +973,10 @@
 										{/if}
 									</p>
 									{#if inspection?.flutter.installed}
-										<p class="text-xs text-slate-500 dark:text-slate-400">
-											System Flutter detected: {inspection.flutter.version ?? 'version unknown'} ·
-											<span class="font-mono">{inspection.flutter.path}</span>
-										</p>
+										<div class="space-y-1 text-xs text-slate-500 dark:text-slate-400">
+											<p>Flutter SDK on PATH · {inspection.flutter.version ?? 'version unknown'}</p>
+											<p class="truncate font-mono" title={inspection.flutter.path ?? ''}>Location: {inspection.flutter.path ?? 'Unknown'}</p>
+										</div>
 									{/if}
 									</div>
 									{#if fvmState.versions.length > 0}
@@ -965,7 +1000,7 @@
 												{isSwitchingFvmVersion ? 'Switching…' : 'Set active'}
 											</button>
 										</div>
-										<p class="text-xs text-slate-500 dark:text-slate-400">Only installed versions can be active. Search available releases below to add another version.</p>
+										<p class="text-xs text-slate-500 dark:text-slate-400">Install a release before making it active. Search below or enter a version.</p>
 									{:else}
 										<p class="text-xs text-slate-500 dark:text-slate-400">No Flutter versions installed yet.</p>
 									{/if}
@@ -1007,16 +1042,16 @@
 							{#if fvmError}
 								<p class="text-xs text-rose-600 dark:text-rose-400" role="alert">{fvmError}</p>
 							{/if}
-									<p class="text-xs leading-5 text-slate-500 dark:text-slate-400">Global switches do not change project <code class="font-mono">.fvmrc</code>. Android Studio may need its Flutter SDK path set to FVM’s default link.</p>
+								<p class="text-xs leading-5 text-slate-500 dark:text-slate-400">The global version does not override a project's <code class="font-mono">.fvmrc</code>. Set Android Studio's Flutter SDK path to FVM's default link.</p>
 								</div>
 							{:else if fvmState}
 						{#if inspection?.flutter.installed}
-							<p class="text-xs text-slate-500 dark:text-slate-400">
-								System Flutter detected: {inspection.flutter.version ?? 'version unknown'} ·
-								<span class="font-mono">{inspection.flutter.path}</span>
-							</p>
+							<div class="space-y-1 text-xs text-slate-500 dark:text-slate-400">
+								<p>Flutter SDK on PATH · {inspection.flutter.version ?? 'version unknown'}</p>
+								<p class="truncate font-mono" title={inspection.flutter.path ?? ''}>Location: {inspection.flutter.path ?? 'Unknown'}</p>
+							</div>
 						{/if}
-								<ToolInstallCard tool="mobile-fvm" title="FVM" description="Manage multiple Flutter SDK versions" installAllowed={Boolean(installRoot)} />
+								<ToolInstallCard tool="mobile-fvm" title="FVM" description="Optional version manager for multiple Flutter SDKs" installAllowed={Boolean(installRoot)} />
 							{:else if isLoadingFvm}
 								<div class="h-14 rounded-md bg-slate-200/70 dark:bg-slate-800/70 animate-pulse" aria-label="Checking FVM"></div>
 							{:else if fvmError}
@@ -1098,7 +1133,7 @@
 											{/if}
 										</div>
 									{:else if projectScan.flutterConstraint && !projectConstraintSupported}
-										<p class="text-xs text-amber-700 dark:text-amber-400">Could not interpret this Flutter constraint automatically. Choose a release from the full list.</p>
+										<p class="text-xs text-amber-700 dark:text-amber-400">Could not match this Flutter constraint to a release. Choose one from the full list.</p>
 									{:else if recommendedFlutterReleases.length > 0}
 										<div class="flex flex-wrap items-center gap-2">
 											<span class="text-xs text-slate-500 dark:text-slate-400">Recommended:</span>
@@ -1115,7 +1150,7 @@
 											{/each}
 										</div>
 									{:else if fvmState.availableVersions.length === 0}
-										<p class="text-xs text-slate-500 dark:text-slate-400">FVM release list is unavailable. You can still enter a version below.</p>
+										<p class="text-xs text-slate-500 dark:text-slate-400">Could not load the FVM release list. Enter a version below.</p>
 									{:else}
 										<p class="text-xs text-slate-500 dark:text-slate-400">No FVM release matches this Flutter constraint.</p>
 									{/if}
@@ -1166,7 +1201,7 @@
 											placeholder="--flavor staging --dart-define=KEY=value"
 											disabled={isStartingFlutterRun || flutterRunStatus === 'running' || flutterRunStatus === 'stopping'}
 										/>
-										<p class="text-[11px] text-slate-500 dark:text-slate-400">Saved per project; appended to the selected AVD command.</p>
+										<p class="text-[11px] text-slate-500 dark:text-slate-400">clopen saves these arguments with the project and adds them to <code class="font-mono">flutter run</code>.</p>
 										</div>
 									{/if}
 									<p class="truncate font-mono text-[11px] text-slate-500 dark:text-slate-400" title={runCommandPreview}>{runCommandPreview}</p>
@@ -1269,7 +1304,7 @@
 							{:else}
 								<div class="flex flex-wrap gap-2">
 									<button type="button" class="h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50" onclick={() => void startFlutterTool('doctor')} disabled={!canRunFlutterTools || isStartingFlutterRun}>Doctor</button>
-									<button type="button" class="h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50" onclick={() => void startFlutterTool('licenses')} disabled={!canRunFlutterTools || isStartingFlutterRun}>Android licenses</button>
+									<button type="button" class="h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50" onclick={() => void startFlutterTool('licenses')} disabled={!canRunFlutterTools || isStartingFlutterRun}>Review Android licenses</button>
 									<button type="button" class="h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50" onclick={() => void startFlutterTool('pub-get')} disabled={!canRunFlutterTools || isStartingFlutterRun}>Pub get</button>
 									<button type="button" class="h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50" onclick={() => void startFlutterTool('analyze')} disabled={!canRunFlutterTools || isStartingFlutterRun}>Analyze</button>
 									<button type="button" class="h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50" onclick={() => void startFlutterTool('clean')} disabled={!canRunFlutterTools || isStartingFlutterRun} title="Remove generated build artifacts">Clean</button>
@@ -1299,9 +1334,99 @@
 									acceptLicenses={androidLicensesAccepted}
 								/>
 							{:else}
-							<p class="text-xs leading-5 text-slate-500 dark:text-slate-400">Use Android Studio’s SDK Manager or install Android CLI to add missing packages.</p>
-							<ToolInstallCard tool="mobile-android-cli" title="Android Command-line Tools" description="Google Android CLI" installAllowed={Boolean(installRoot)} />
+								<p class="text-xs leading-5 text-slate-500 dark:text-slate-400">Use Android Studio's SDK Manager or install Android Command-line Tools below.</p>
+								<ToolInstallCard tool="mobile-android-cli" title="Android Command-line Tools" description="Manage Android SDK packages." installAllowed={Boolean(installRoot)} />
 						{/if}
+						{/if}
+						{#if inspection}
+							<section aria-labelledby="mobile-dev-avd-install-heading" class="border-b border-slate-200 dark:border-slate-800 py-3 space-y-3">
+								<div>
+									<h4 id="mobile-dev-avd-install-heading" class="text-sm font-semibold text-slate-900 dark:text-slate-100">Virtual devices</h4>
+									<p class="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">Choose a device and Android version. Check the system image size before creating an AVD.</p>
+								</div>
+								{#if inspection.emulator.avds.length > 0}
+									<div class="space-y-1.5">
+										<label class="text-xs font-medium text-slate-700 dark:text-slate-300" for="mobile-dev-existing-avd">Existing AVD</label>
+										<select
+											id="mobile-dev-existing-avd"
+											class="block w-full h-10 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-800 dark:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 disabled:opacity-60"
+											bind:value={selectedAvd}
+											disabled={isInstallingAndroidAvd || isLoading}
+											onchange={(event) => selectAvd(event.currentTarget.value)}
+										>
+											{#each inspection.emulator.avds as avd (avd)}
+												<option value={avd}>{avd}</option>
+											{/each}
+										</select>
+									</div>
+								{/if}
+								<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+									<label class="min-w-0 text-xs font-medium text-slate-700 dark:text-slate-300">
+										Device profile
+										<select
+											class="mt-1 block w-full h-10 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-800 dark:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 disabled:opacity-60"
+											bind:value={selectedAndroidDeviceId}
+											disabled={isInstallingAndroidAvd || isLoading}
+										>
+											{#each ANDROID_AVD_DEVICE_OPTIONS as device (device.deviceId)}
+												<option value={device.deviceId}>{device.label}</option>
+											{/each}
+										</select>
+									</label>
+									<label class="min-w-0 text-xs font-medium text-slate-700 dark:text-slate-300">
+										Android version
+										<select
+											class="mt-1 block w-full h-10 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-800 dark:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 disabled:opacity-60"
+											bind:value={selectedAndroidApiLevel}
+											disabled={isInstallingAndroidAvd || isLoading}
+											onchange={(event) => {
+												const apiLevel = Number(event.currentTarget.value) as AndroidAvdSelection['apiLevel'];
+												void refreshAndroidAvdDownloadSize(apiLevel);
+										}}
+										>
+											{#each ANDROID_AVD_API_OPTIONS as version (version.apiLevel)}
+												<option value={version.apiLevel}>{version.label}</option>
+											{/each}
+										</select>
+									</label>
+								</div>
+								{#if isLoadingAndroidAvdSize}
+									<p class="text-xs text-slate-500 dark:text-slate-400" role="status">Checking system image size…</p>
+								{:else if androidAvdDownloadSize?.apiLevel === selectedAndroidApiLevel}
+									<p class="text-xs text-slate-600 dark:text-slate-300" role="status">
+										Download size: <span class="font-semibold">{formatAndroidDownloadSize(androidAvdDownloadSize.bytes)}</span> ({androidAvdDownloadSize.abi}). SDK Manager skips the download if the image is already current. Unpacked files use more disk space.
+									</p>
+								{:else}
+									<div class="flex flex-wrap items-center gap-2">
+										<p class="text-xs text-rose-600 dark:text-rose-400" role="alert">{androidAvdSizeError || 'Could not read the image size. Check your connection and try again.'}</p>
+										<button type="button" class="text-xs font-medium text-violet-700 dark:text-violet-300 hover:underline underline-offset-2 disabled:opacity-50" onclick={() => void refreshAndroidAvdDownloadSize()} disabled={isLoadingAndroidAvdSize}>Check size again</button>
+									</div>
+								{/if}
+								{#if selectedAndroidAvdInstalled}
+									<p class="text-xs text-emerald-700 dark:text-emerald-400" role="status">
+										{#if selectedAndroidAvdRunSelected}{selectedAndroidAvdLabel} is selected for Run.{:else}{selectedAndroidAvdLabel} is installed. Choose it from Existing AVD above.{/if}
+									</p>
+								{:else}
+									{#if !inspection.androidCli.installed || !inspection.emulator.installed}
+										<p class="text-xs leading-5 text-slate-500 dark:text-slate-400">Install Android Command-line Tools and Android Emulator first.</p>
+									{:else if androidSdkReady}
+										<label class="flex items-start gap-2.5 rounded-lg border border-amber-200 dark:border-amber-900/70 bg-amber-50 dark:bg-amber-950/30 p-3 text-xs leading-5 text-amber-900 dark:text-amber-200">
+											<input class="mt-0.5 accent-amber-600" type="checkbox" bind:checked={androidLicensesAccepted} disabled={isInstallingAndroidAvd} />
+											<span>I accept the <a class="font-semibold underline underline-offset-2" href="https://developer.android.com/studio/terms" target="_blank" rel="noopener noreferrer">Android SDK License</a>. Required before downloading the system image.</span>
+										</label>
+									{/if}
+									{#key selectedAndroidAvdName}
+										<ToolInstallCard
+											tool="mobile-android-avd"
+											title={selectedAndroidAvdLabel}
+											description="Download system image and create AVD"
+											installAllowed={canInstallAndroidAvd}
+											acceptLicenses={androidLicensesAccepted}
+											androidAvd={selectedAndroidAvd}
+										/>
+									{/key}
+								{/if}
+							</section>
 						{/if}
 						<section aria-labelledby="mobile-dev-environment-heading" class="border-y border-slate-200 dark:border-slate-800 py-3 space-y-2.5">
 							<div>
@@ -1309,7 +1434,7 @@
 								{#if environmentStatus?.target}
 									<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Target: <span class="font-mono">{environmentStatus.target}</span></p>
 								{:else if environmentStatus && !environmentStatus.supported}
-									<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Automatic setup supports zsh, bash, sh, and Windows user environment.</p>
+									<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Add detected tool paths to zsh, bash, sh, or the Windows user environment.</p>
 								{/if}
 							</div>
 							{#if environmentError}
@@ -1341,15 +1466,6 @@
 		</div>
 	{/snippet}
 </Modal>
-<PathBrowser
-	bind:isOpen={pathPickerOpen}
-	onClose={() => (pathPickerOpen = false)}
-	onSelect={(path) => void chooseInstallRoot(path)}
-	title="Choose an install folder"
-	confirmText="Select folder"
-	initialPath={installRoot ?? ''}
-	mode="directory"
-/>
 <PathBrowser
 	bind:isOpen={projectPathPickerOpen}
 	onClose={() => (projectPathPickerOpen = false)}

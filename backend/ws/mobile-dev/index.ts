@@ -2,7 +2,7 @@ import { t } from 'elysia';
 import { basename } from 'node:path';
 import { stat } from 'node:fs/promises';
 import { createRouter } from '$shared/utils/ws-server';
-import { getAndroidEmulatorStatus, inspectMobileDev, isAndroidEmulatorRunning, launchAndroidEmulator, stopAndroidEmulator } from '../../mobile-dev/service';
+import { getAndroidAvdDownloadSize, getAndroidEmulatorStatus, inspectMobileDev, isAndroidEmulatorRunning, launchAndroidEmulator, stopAndroidEmulator } from '../../mobile-dev/service';
 import { scanFlutterProject } from '../../mobile-dev/project';
 import { getCurrentFlutterRun, getFlutterRunStatus, sendFlutterRunInput, startFlutterRun, startFlutterTool, stopFlutterRun } from '../../mobile-dev/flutter-run';
 import { addMobileDevEnvironment, inspectMobileDevEnvironment } from '../../mobile-dev/environment';
@@ -29,7 +29,13 @@ const inspectionSchema = t.Object({
 		t.Object({ platforms: t.Array(t.String()), buildTools: t.Array(t.String()) })
 	]),
 	adb: toolStatus,
-	emulator: t.Intersect([toolStatus, t.Object({ avds: t.Array(t.String()) })]),
+	emulator: t.Intersect([
+		toolStatus,
+		t.Object({
+			avds: t.Array(t.String()),
+			avdProfiles: t.Array(t.Object({ name: t.String(), deviceId: nullableString, apiLevel: t.Union([t.Number(), t.Null()]) }))
+		})
+	]),
 	java: toolStatus,
 	devices: t.Array(
 		t.Object({ serial: t.String(), status: t.String(), model: nullableString, emulator: t.Boolean() })
@@ -50,6 +56,17 @@ const flutterRunSnapshotSchema = t.Object({
 export const mobileDevRouter = createRouter()
 	.http('mobile-dev:inspect', { data: t.Object({}), response: inspectionSchema }, async () =>
 		inspectMobileDev()
+	)
+	.http(
+		'mobile-dev:avd-download-size',
+		{
+			data: t.Object({ apiLevel: t.Union([t.Literal(35), t.Literal(36), t.Literal(37)]) }),
+			response: t.Object({
+				abi: t.Union([t.Literal('arm64-v8a'), t.Literal('x86_64')]),
+				downloadSizeBytes: t.Number()
+			})
+		},
+		async ({ data }) => getAndroidAvdDownloadSize(data.apiLevel)
 	)
 	.http(
 		'mobile-dev:fvm-state',
