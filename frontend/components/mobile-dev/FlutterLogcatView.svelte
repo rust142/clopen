@@ -3,7 +3,8 @@
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { cleanTerminalOutput, processAnsiCodes } from '$frontend/utils/terminal-formatter';
 	import ws from '$frontend/utils/ws';
-import type { MobileDevInspection, MobileFlutterRunOutput, MobileLogcatStatus } from '$shared/types/mobile-dev';
+	import { appendMobileDevOutput } from '$frontend/utils/mobile-dev-output';
+	import type { MobileDevInspection, MobileFlutterRunOutput, MobileLogcatStatus } from '$shared/types/mobile-dev';
 
 	interface Props {
 		isActive: boolean;
@@ -96,7 +97,7 @@ import type { MobileDevInspection, MobileFlutterRunOutput, MobileLogcatStatus } 
 				sessionStatus = snapshot.status;
 				exitCode = snapshot.exitCode;
 				outputTruncated ||= snapshot.truncated;
-				outputChunks = [...outputChunks, ...snapshot.output].slice(-1_000);
+				outputChunks = appendMobileDevOutput(outputChunks, snapshot.output);
 				output = outputChunks.map((chunk) => chunk.data);
 				cursor = snapshot.nextSequence;
 				if (snapshot.status === 'stopped' || snapshot.status === 'failed') return;
@@ -110,7 +111,8 @@ import type { MobileDevInspection, MobileFlutterRunOutput, MobileLogcatStatus } 
 	}
 
 	async function startLogcat(): Promise<void> {
-		if (!selectedDeviceSerial || !availableDevices.some((device) => device.serial === selectedDeviceSerial) || isStarting) return;
+		if (!selectedDeviceSerial || !availableDevices.some((device) => device.serial === selectedDeviceSerial) || isStarting)
+			return;
 		isStarting = true;
 		error = '';
 		output = [];

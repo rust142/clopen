@@ -5,10 +5,11 @@ import { FILTERED_NAMES } from '$backend/utils/env';
 import { ws } from '$backend/utils/ws';
 import type { MobileDevInspection } from '$shared/types/mobile-dev';
 import { inspectMobileDev, getAndroidEmulatorTarget } from './service';
-import { getMobileInstallRoot } from './config';
-import { resolveFvmBinary } from './fvm';
+import { getFvmEnvironment, resolveFvmBinary } from './fvm';
+import { resolveJavaToolchain } from './toolchain';
 import { readMakefileTargets } from './project';
 import { resolveBinary } from '../utils/cli';
+import { refreshProcessPath } from '../utils/path-enrich';
 
 const MAX_OUTPUT_CHUNKS = 1_000;
 const MAX_OUTPUT_BYTES = 512 * 1024;
@@ -17,6 +18,17 @@ const SESSION_RETENTION_MS = 5 * 60_000;
 type RunStatus = 'running' | 'stopping' | 'exited' | 'failed';
 export type FlutterCommandAction = 'run' | 'doctor' | 'licenses' | 'clean' | 'pub-get' | 'analyze';
 type RunInput = 'hot-reload' | 'hot-restart' | 'license-accept' | 'license-reject';
+
+export function resolveFlutterToolScope(
+	action: Exclude<FlutterCommandAction, 'run'>,
+	target: { projectId?: string; path?: string }
+): 'toolchain' | 'project' | 'folder' {
+	if (target.projectId && target.path) throw new Error('Select one project or folder first.');
+	if (target.projectId) return 'project';
+	if (target.path) return 'folder';
+	if (action === 'doctor' || action === 'licenses') return 'toolchain';
+	throw new Error('Select a project or folder before running this command.');
+}
 
 interface OutputChunk {
 	sequence: number;
@@ -119,13 +131,9 @@ export function parseFlutterRunArguments(input: string): string[] {
 	return args;
 }
 
-function javaHome(inspection: MobileDevInspection): string | null {
-	return inspection.java.path ? dirname(dirname(inspection.java.path)) : null;
-}
-
-function makeRunEnvironment(inspection: MobileDevInspection, executable: string, fvmBinary: string | null): Record<string, string> {
+export async function makeRunEnvironment(inspection: MobileDevInspection, executable: string, fvmBinary: string | null): Promise<Record<string, string>> {
 	const sdk = inspection.androidSdk.path;
-	const java = javaHome(inspection);
+	const java = (await resolveJavaToolchain())?.home ?? null;
 	const pathEntries = [
 		dirname(executable),
 		...(inspection.androidCli.path ? [dirname(inspection.androidCli.path)] : []),
@@ -152,11 +160,7 @@ function makeRunEnvironment(inspection: MobileDevInspection, executable: string,
 		env.ANDROID_HOME = sdk;
 		env.ANDROID_SDK_ROOT = sdk;
 	}
-	const root = getMobileInstallRoot();
-	const managedFvm = root ? join(root, 'bin', process.platform === 'win32' ? 'fvm.exe' : 'fvm') : null;
-	if (root && fvmBinary && managedFvm && resolve(fvmBinary) === resolve(managedFvm)) {
-		env.FVM_CACHE_PATH = join(root, 'fvm-cache');
-	}
+	if (fvmBinary) Object.assign(env, getFvmEnvironment(fvmBinary));
 	return env;
 }
 
@@ -228,6 +232,7 @@ async function startFlutterCommand(action: FlutterCommandAction, options: {
 	}
 	startInProgress = true;
 	try {
+		await refreshProcessPath();
 		const avd = action === 'run' && options.avdName ? await getAndroidEmulatorTarget(options.avdName) : null;
 		if (action === 'run' && !avd?.ready) throw new Error('Start the selected emulator and wait until Android is ready.');
 		const fvmBinary = resolveFvmBinary();
@@ -281,7 +286,7 @@ async function startFlutterCommand(action: FlutterCommandAction, options: {
 			cwd: options.projectPath,
 			cols: 120,
 			rows: 32,
-			env: makeRunEnvironment(inspection, environmentExecutable, fvmBinary)
+			env: await makeRunEnvironment(inspection, environmentExecutable, fvmBinary)
 		});
 		const record: FlutterRunSession = {
 			id,

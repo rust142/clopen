@@ -3,17 +3,24 @@
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { mobileDevState } from '$frontend/stores/features/mobile-dev.svelte';
 	import { openMobileDevDialog } from '$frontend/stores/ui/quick-panels.svelte';
-	import ws from '$frontend/utils/ws';
+	import {
+		flutterRunState,
+		restoreFlutterRun,
+		startFlutterCommand,
+		stopFlutterCommand,
+		sendFlutterInput
+	} from '$frontend/stores/features/flutter-run.svelte';
+	import { fitFloatingPanel } from '$frontend/utils/floating-panel';
+	import { portal } from '$frontend/utils/portal';
 
 	let dockElement: HTMLElement | null = $state(null);
 	let dockPosition = $state<{ left: number; top: number } | null>(null);
 	let drag = $state<{ pointerId: number; offsetX: number; offsetY: number } | null>(null);
 	let sending = $state<'hot-reload' | 'hot-restart' | null>(null);
-	let error = $state('');
-	let startingRun = $state(false);
-	let stopRequested = $state(false);
+	const error = $derived(flutterRunState.error);
+	const startingRun = $derived(flutterRunState.starting);
+	const stopRequested = $derived(flutterRunState.stopping);
 	let minimized = $state(false);
-	let pollRequest = 0;
 	const isRunActive = $derived(
 		mobileDevState.flutterRunAction === 'run' && mobileDevState.flutterRunStatus === 'running'
 	);
@@ -30,13 +37,7 @@
 					: 'Run Flutter'
 	);
 	const compactStatusLabel = $derived(
-		startingRun
-			? 'Starting…'
-			: isRunStopping
-				? 'Stopping…'
-				: isRunActive
-					? 'Running'
-					: 'Ready'
+		startingRun ? 'Starting…' : isRunStopping ? 'Stopping…' : isRunActive ? 'Running' : 'Ready'
 	);
 	const tooltipClass = [
 		'pointer-events-none absolute right-full top-1/2 z-50 mr-2 -translate-y-1/2 whitespace-nowrap',
@@ -45,13 +46,13 @@
 	].join(' ');
 	const anotherCommandActive = $derived(
 		mobileDevState.flutterRunAction !== null &&
-		mobileDevState.flutterRunAction !== 'run' &&
-		(mobileDevState.flutterRunStatus === 'running' || mobileDevState.flutterRunStatus === 'stopping')
+			mobileDevState.flutterRunAction !== 'run' &&
+			(mobileDevState.flutterRunStatus === 'running' || mobileDevState.flutterRunStatus === 'stopping')
 	);
 	const hasRunTarget = $derived(
 		Boolean(
 			mobileDevState.projectTarget.avdName &&
-				(mobileDevState.projectTarget.projectId || mobileDevState.projectTarget.folderPath)
+			(mobileDevState.projectTarget.projectId || mobileDevState.projectTarget.folderPath)
 		)
 	);
 	const isVisible = $derived(mobileDevState.flutterRunDockOpen && !anotherCommandActive);
@@ -88,32 +89,10 @@
 		drag = null;
 	}
 
-	async function pollRun(sessionId: string, after = 0): Promise<void> {
-		const request = ++pollRequest;
-		let cursor = after;
-		while (request === pollRequest && mobileDevState.flutterRunSessionId === sessionId) {
-			try {
-				const status = await ws.http('mobile-dev:run-status', {
-					sessionId,
-					after: cursor
-				});
-				if (request !== pollRequest || mobileDevState.flutterRunSessionId !== sessionId) return;
-				cursor = status.nextSequence;
-				mobileDevState.flutterRunAction = status.action;
-				mobileDevState.flutterRunStatus = status.status;
-				if (status.status === 'exited' || status.status === 'failed') return;
-			} catch {
-				mobileDevState.flutterRunStatus = 'failed';
-				return;
-			}
-			await new Promise<void>((resolve) => window.setTimeout(resolve, 500));
-		}
-	}
-
 	async function startRun(): Promise<void> {
 		if (startingRun || anotherCommandActive || isRunStopping) return;
 		if (!hasRunTarget || !mobileDevState.emulatorReady) {
-			error = !hasRunTarget
+			flutterRunState.error = !hasRunTarget
 				? 'Choose a project, folder, and emulator in Mobile Dev first.'
 				: 'Start the selected emulator and wait until Android is ready.';
 			mobileDevState.flutterRunDockOpen = false;
@@ -121,60 +100,20 @@
 			return;
 		}
 		const target = mobileDevState.projectTarget;
-		startingRun = true;
-		error = '';
-		try {
-			const requestData = target.projectId
-				? {
-						projectId: target.projectId,
-						avdName: target.avdName,
-						runArguments: target.runArguments,
-						makeTarget: target.makeTarget || undefined
-					}
-				: {
-						path: target.folderPath,
-						avdName: target.avdName,
-						runArguments: target.runArguments,
-						makeTarget: target.makeTarget || undefined
-					};
-			const started = await ws.http('mobile-dev:run-start', requestData);
-			mobileDevState.flutterRunSessionId = started.sessionId;
-			mobileDevState.flutterRunAction = 'run';
-			mobileDevState.flutterRunStatus = 'running';
-			mobileDevState.flutterRunDockOpen = true;
-			void pollRun(started.sessionId);
-		} catch (cause) {
-			error = cause instanceof Error ? cause.message : String(cause);
-		} finally {
-			startingRun = false;
-		}
-	}
-
-	async function stopRun(): Promise<void> {
-		const sessionId = mobileDevState.flutterRunSessionId;
-		if (!sessionId || !isRunActive || stopRequested || isRunStopping) return;
-		stopRequested = true;
-		error = '';
-		try {
-			const result = await ws.http('mobile-dev:run-stop', { sessionId });
-			if (result.stopping) mobileDevState.flutterRunStatus = 'stopping';
-		} catch (cause) {
-			error = cause instanceof Error ? cause.message : String(cause);
-		} finally {
-			stopRequested = false;
-		}
+		const project = target.projectId ? { projectId: target.projectId } : { path: target.folderPath };
+		await startFlutterCommand('run', {
+			...project,
+			avdName: target.avdName,
+			runArguments: target.runArguments,
+			makeTarget: target.makeTarget || undefined
+		});
 	}
 
 	async function send(input: 'hot-reload' | 'hot-restart'): Promise<void> {
-		const sessionId = mobileDevState.flutterRunSessionId;
-		if (!sessionId || !isRunActive || sending) return;
+		if (sending) return;
 		sending = input;
-		error = '';
 		try {
-			const result = await ws.http('mobile-dev:run-input', { sessionId, input });
-			if (!result.sent) throw new Error('Flutter run session is no longer active.');
-		} catch (cause) {
-			error = cause instanceof Error ? cause.message : String(cause);
+			await sendFlutterInput(input);
 		} finally {
 			sending = null;
 		}
@@ -185,13 +124,7 @@
 		async function restoreRunDock(): Promise<void> {
 			for (let attempt = 0; mounted && attempt < 8; attempt++) {
 				try {
-					const snapshot = await ws.http('mobile-dev:run-current', {});
-					if (!snapshot || snapshot.action !== 'run' || !['running', 'stopping'].includes(snapshot.status)) return;
-					mobileDevState.flutterRunSessionId = snapshot.sessionId;
-					mobileDevState.flutterRunAction = snapshot.action;
-					mobileDevState.flutterRunStatus = snapshot.status;
-					mobileDevState.flutterRunDockOpen = true;
-					void pollRun(snapshot.sessionId, snapshot.nextSequence);
+					await restoreFlutterRun();
 					return;
 				} catch {
 					if (attempt === 7) return;
@@ -202,17 +135,18 @@
 		void restoreRunDock();
 		return () => {
 			mounted = false;
-			pollRequest++;
 		};
 	});
 </script>
 
 <aside
+	use:portal
+	use:fitFloatingPanel={{ getPosition: () => dockPosition, onPositionChange: (position) => (dockPosition = position) }}
 	bind:this={dockElement}
 	role="region"
 	aria-label="Flutter run controls"
 	hidden={!isVisible}
-	class="fixed z-[150] top-3 right-3 md:top-16 md:right-4 flex w-[52px] flex-col items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1.5 shadow-xl shadow-slate-950/20"
+	class="fixed z-[130] top-3 right-3 md:top-16 md:right-4 flex w-[52px] flex-col items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1.5 shadow-xl shadow-slate-950/20"
 	style={dockPosition ? `left:${dockPosition.left}px;top:${dockPosition.top}px;right:auto;` : undefined}
 >
 	<div
@@ -230,7 +164,7 @@
 		<button
 			type="button"
 			class="group relative inline-flex w-9 h-9 shrink-0 items-center justify-center rounded-lg border border-rose-300 dark:border-rose-900/70 bg-white dark:bg-slate-900 text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
-			onclick={() => void (isRunActive ? stopRun() : startRun())}
+			onclick={() => void (isRunActive ? stopFlutterCommand() : startRun())}
 			disabled={startingRun || stopRequested || isRunStopping || anotherCommandActive}
 			aria-label={runActionLabel}
 		>
@@ -330,5 +264,7 @@
 		<Icon name="lucide:x" class="w-4 h-4" />
 		<span class={tooltipClass} aria-hidden="true">Hide run dock</span>
 	</button>
-	<span class="sr-only" role="status" aria-live="polite">{error}</span>
+	{#if error}
+		<p class="absolute right-full top-0 mr-2 w-64 max-w-[calc(100vw-90px)] rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs leading-5 text-rose-700 shadow-lg dark:border-rose-900/70 dark:bg-rose-950 dark:text-rose-300" role="alert">{error}</p>
+	{/if}
 </aside>

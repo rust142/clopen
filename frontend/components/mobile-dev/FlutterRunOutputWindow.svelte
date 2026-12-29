@@ -6,8 +6,9 @@
 	import { mobileDevState } from '$frontend/stores/features/mobile-dev.svelte';
 	import { cleanTerminalOutput, processAnsiCodes } from '$frontend/utils/terminal-formatter';
 	import { portal } from '$frontend/utils/portal';
-	import ws from '$frontend/utils/ws';
-import type { MobileFlutterRunOutput, MobileFlutterRunStatus } from '$shared/types/mobile-dev';
+	import { flutterRunState } from '$frontend/stores/features/flutter-run.svelte';
+	import { flutterDevToolsUrl as getFlutterDevToolsUrl } from '$frontend/utils/mobile-dev-output';
+	import { fitFloatingPanel } from '$frontend/utils/floating-panel';
 
 	let panelElement = $state<HTMLElement | null>(null);
 	let outputElement = $state<HTMLPreElement | null>(null);
@@ -15,19 +16,17 @@ import type { MobileFlutterRunOutput, MobileFlutterRunStatus } from '$shared/typ
 	let drag = $state<{ pointerId: number; offsetX: number; offsetY: number } | null>(null);
 	let panelHeight = $state<number | null>(null);
 	let resizeDrag = $state<{ pointerId: number; startY: number; startHeight: number } | null>(null);
-	let output = $state<string[]>([]);
-	let outputChunks = $state<MobileFlutterRunOutput[]>([]);
-	let latestRunSequence = $state(0);
 	let runOutputClearSequence = $state(0);
-	let command = $state('');
-	let runStatus = $state<MobileFlutterRunStatus | null>(null);
-	let exitCode = $state<number | null>(null);
-	let outputTruncated = $state(false);
-	let outputError = $state('');
+	const outputChunks = $derived(flutterRunState.output.filter((chunk) => chunk.sequence > runOutputClearSequence));
+	const output = $derived(outputChunks.map((chunk) => chunk.data));
+	const command = $derived(flutterRunState.command);
+	const runStatus = $derived(mobileDevState.flutterRunStatus);
+	const exitCode = $derived(flutterRunState.exitCode);
+	const outputTruncated = $derived(flutterRunState.truncated && runOutputClearSequence === 0);
+	const outputError = $derived(flutterRunState.error);
 	let followRunOutput = $state(true);
 	let lastRunOutputMode: 'run' | 'logcat' = 'run';
 	let trackedRunSessionId: string | null = null;
-	let pollRequest = 0;
 
 	const formattedOutput = $derived(processAnsiCodes(cleanTerminalOutput(output.join(''))));
 	const panelTitle = $derived.by(() => {
@@ -46,69 +45,14 @@ import type { MobileFlutterRunOutput, MobileFlutterRunStatus } from '$shared/typ
 		if (runStatus === 'exited') return exitCode === 0 ? 'Finished' : `Exited (${exitCode ?? 'unknown'})`;
 		return 'Connecting…';
 	});
-	const flutterDevToolsUrl = $derived.by(() => {
-		const match = cleanTerminalOutput(output.join('')).match(
-			/Flutter DevTools debugger and profiler[\s\S]{0,240}?available at:\s*(https?:\/\/[^\s]+)/i
-		);
-		const candidate = match?.[1]?.replace(/[),.;]+$/, '');
-		if (!candidate) return null;
-		try {
-			const url = new URL(candidate);
-			if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) || !url.searchParams.has('uri')) return null;
-			return url.toString();
-		} catch {
-			return null;
-		}
-	});
+	const flutterDevToolsUrl = $derived(getFlutterDevToolsUrl(output.join('')));
 
 	$effect(() => {
-		const isOpen = mobileDevState.flutterRunOutputOpen;
 		const sessionId = mobileDevState.flutterRunSessionId;
-		if (!isOpen || mobileDevState.flutterRunOutputMode !== 'run' || !sessionId) return;
-		const activeSessionId: string = sessionId;
-		if (trackedRunSessionId !== activeSessionId) {
-			trackedRunSessionId = activeSessionId;
-			latestRunSequence = 0;
+		if (sessionId !== trackedRunSessionId) {
+			trackedRunSessionId = sessionId;
 			runOutputClearSequence = 0;
 		}
-
-		const request = ++pollRequest;
-		let cursor = runOutputClearSequence;
-		outputChunks = [];
-		output = [];
-		command = '';
-		runStatus = null;
-		exitCode = null;
-		outputTruncated = false;
-		outputError = '';
-
-		async function poll(): Promise<void> {
-			while (request === pollRequest) {
-				try {
-					const snapshot = await ws.http('mobile-dev:run-status', { sessionId: activeSessionId, after: cursor });
-					if (request !== pollRequest) return;
-					command = snapshot.command;
-					runStatus = snapshot.status;
-					exitCode = snapshot.exitCode;
-					outputTruncated ||= snapshot.truncated;
-					outputChunks = [...outputChunks, ...snapshot.output].slice(-1000);
-					output = outputChunks.map((chunk) => chunk.data);
-					cursor = snapshot.nextSequence;
-					latestRunSequence = cursor;
-					if (snapshot.status === 'exited' || snapshot.status === 'failed') return;
-				} catch (cause) {
-					if (request !== pollRequest) return;
-					outputError = cause instanceof Error ? cause.message : String(cause);
-					return;
-				}
-				await new Promise<void>((resolve) => window.setTimeout(resolve, 500));
-			}
-		}
-
-		void poll();
-		return () => {
-			if (request === pollRequest) pollRequest++;
-		};
 	});
 
 	$effect(() => {
@@ -166,7 +110,11 @@ import type { MobileFlutterRunOutput, MobileFlutterRunStatus } from '$shared/typ
 
 	function startResize(event: PointerEvent): void {
 		if (event.button !== 0 || !panelElement) return;
-		resizeDrag = { pointerId: event.pointerId, startY: event.clientY, startHeight: panelElement.getBoundingClientRect().height };
+		resizeDrag = {
+			pointerId: event.pointerId,
+			startY: event.clientY,
+			startHeight: panelElement.getBoundingClientRect().height
+		};
 		(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
 		event.preventDefault();
 	}
@@ -190,16 +138,14 @@ import type { MobileFlutterRunOutput, MobileFlutterRunStatus } from '$shared/typ
 	}
 
 	function clearRunOutput(): void {
-		runOutputClearSequence = latestRunSequence;
-		outputChunks = [];
-		output = [];
-		outputTruncated = false;
+		runOutputClearSequence = flutterRunState.output.at(-1)?.sequence ?? 0;
 	}
 </script>
 
 {#if mobileDevState.flutterRunOutputOpen}
 	<section
 		use:portal
+		use:fitFloatingPanel={{ getPosition: () => panelPosition, onPositionChange: (position) => (panelPosition = position) }}
 		bind:this={panelElement}
 		role="region"
 		aria-labelledby="flutter-run-output-title"

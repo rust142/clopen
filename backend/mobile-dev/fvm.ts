@@ -1,9 +1,10 @@
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, realpathSync, readdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import type { MobileFvmRelease, MobileFvmState, MobileFvmVersion } from '$shared/types/mobile-dev';
 import { getMobileInstallRoot } from './config';
 import { resolveBinary } from '../utils/cli';
+import { refreshProcessPath } from '../utils/path-enrich';
 
 interface FvmContext {
 	context?: {
@@ -26,11 +27,29 @@ interface FvmReleasePayload {
 	versions?: Array<{ version?: unknown; channel?: unknown; release_date?: unknown }>;
 }
 
+function findManagedFvmBinary(directory: string, executable: string, depth = 0): string | null {
+	if (depth > 5) return null;
+	try {
+		const entries = readdirSync(directory, { withFileTypes: true });
+		for (const entry of entries) {
+			if (entry.isFile() && entry.name.toLowerCase() === executable.toLowerCase()) return join(directory, entry.name);
+		}
+		for (const entry of entries) {
+			if (!entry.isDirectory()) continue;
+			const found = findManagedFvmBinary(join(directory, entry.name), executable, depth + 1);
+			if (found) return found;
+		}
+	} catch {
+		return null;
+	}
+	return null;
+}
+
 function managedFvmPath(): string | null {
 	const root = getMobileInstallRoot();
 	if (!root) return null;
 	const executable = process.platform === 'win32' ? 'fvm.exe' : 'fvm';
-	return join(root, 'bin', executable);
+	return findManagedFvmBinary(join(root, 'fvm-runtime'), executable) ?? join(root, 'bin', executable);
 }
 
 export function resolveFvmBinary(): string | null {
@@ -45,20 +64,20 @@ export function resolveFvmBinary(): string | null {
 	return null;
 }
 
-function fvmEnv(binary: string): Record<string, string | undefined> {
+export function getFvmEnvironment(binary: string): Record<string, string> {
 	const root = getMobileInstallRoot();
 	const managed = managedFvmPath();
-	if (root && managed && resolve(binary) === resolve(managed)) {
-		return { ...process.env, FVM_CACHE_PATH: join(root, 'fvm-cache') };
+	if (root && managed && existsSync(managed) && realpathSync(binary) === realpathSync(managed)) {
+		return { FVM_CACHE_PATH: join(root, 'fvm-cache') };
 	}
-	return { ...process.env };
+	return {};
 }
 
 async function runFvm(args: string[], binary = resolveFvmBinary(), forwardOutput = false): Promise<{ stdout: string; stderr: string }> {
 	if (!binary) throw new Error('FVM is not installed.');
 	const child = Bun.spawn([binary, ...args], {
 		cwd: tmpdir(),
-		env: fvmEnv(binary),
+		env: { ...process.env, ...getFvmEnvironment(binary) },
 		stdin: 'ignore',
 		stdout: 'pipe',
 		stderr: 'pipe'
@@ -142,6 +161,7 @@ function resolveActiveVersion(context: FvmContext, versions: MobileFvmVersion[])
 }
 
 export async function inspectFvm(): Promise<MobileFvmState> {
+	await refreshProcessPath();
 	const binary = resolveFvmBinary();
 	if (!binary) return { installed: false, path: null, cachePath: null, globalVersion: null, versions: [], availableVersions: [] };
 
@@ -178,6 +198,7 @@ export async function runFvmInstall(version: string): Promise<void> {
 	if (!/^(?:stable|beta|dev|\d+\.\d+\.\d+(?:[-+][\w.-]+)?)$/.test(version)) {
 		throw new Error('Enter a Flutter release version or stable, beta, or dev.');
 	}
+	await refreshProcessPath();
 	const binary = resolveFvmBinary();
 	if (!binary) throw new Error('Install FVM before installing Flutter versions.');
 	await runFvm(['install', version], binary, true);

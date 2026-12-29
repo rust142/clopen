@@ -1,12 +1,14 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { hasAndroidAvdSelection, type AndroidAvdProfile, type AndroidAvdSelection, type MobileDevInspection, type MobileDevToolStatus } from '$shared/types/mobile-dev';
 import { LocalCommandRunner } from '../host/runner';
 import { tryRun } from '../containers/runtime';
 import { resolveBinary } from '../utils/cli';
+import { refreshProcessPath } from '../utils/path-enrich';
 import { getAndroidSystemImagePackage } from './system-images';
 import { getMobileInstallRoot } from './config';
+import { resolveAndroidSdkPath, resolveAndroidTool, resolveFlutterSdkPath, resolveJavaToolchain } from './toolchain';
 
 const runner = new LocalCommandRunner();
 const PROBE_TIMEOUT_MS = 10_000;
@@ -69,10 +71,6 @@ function readVersionFile(path: string | null): string | null {
 	}
 }
 
-function flutterRoot(path: string | null): string | null {
-	return path ? dirname(dirname(path)) : null;
-}
-
 function directoryNames(path: string | null): string[] {
 	if (!path) return [];
 	try {
@@ -80,21 +78,6 @@ function directoryNames(path: string | null): string[] {
 	} catch {
 		return [];
 	}
-}
-
-function sdkPathFromTool(path: string | null, directory: string): string | null {
-	if (!path || basename(dirname(path)).toLowerCase() !== directory.toLowerCase()) return null;
-	return dirname(dirname(path));
-}
-
-function defaultSdkPath(): string | null {
-	if (process.platform === 'darwin') return join(homedir(), 'Library', 'Android', 'sdk');
-	if (process.platform === 'linux') return join(homedir(), 'Android', 'Sdk');
-	if (process.platform === 'win32') {
-		const localAppData = process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local');
-		return join(localAppData, 'Android', 'Sdk');
-	}
-	return null;
 }
 
 function androidAvdHome(): string {
@@ -136,29 +119,6 @@ export function isAndroidAvdInstalled(selection: AndroidAvdSelection): boolean {
 	return hasAndroidAvdSelection(avdNames.map(readAndroidAvdProfile), selection);
 }
 
-function resolveJavaPath(): string | null {
-	const executable = process.platform === 'win32' ? 'java.exe' : 'java';
-	const studioJava =
-		process.platform === 'darwin'
-			? [
-				'/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/java',
-				join(homedir(), 'Applications', 'Android Studio.app', 'Contents', 'jbr', 'Contents', 'Home', 'bin', 'java'),
-				'/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home/bin/java',
-				'/usr/local/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home/bin/java'
-			]
-			: process.platform === 'win32'
-				? [
-					process.env.ProgramFiles
-						? join(process.env.ProgramFiles, 'Android', 'Android Studio', 'jbr', 'bin', executable)
-						: null
-				]
-			: process.platform === 'linux'
-				? [join(homedir(), 'jdk', '17', 'bin', executable), '/opt/android-studio/jbr/bin/java', join(homedir(), 'android-studio', 'jbr', 'bin', 'java')]
-				: ['/opt/android-studio/jbr/bin/java', join(homedir(), 'android-studio', 'jbr', 'bin', 'java')];
-	const javaHome = process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin', executable) : null;
-	return [resolveBinary('java'), javaHome, ...studioJava].find((path) => path && existsSync(path)) ?? null;
-}
-
 function resolveAndroidStudioPath(): string | null {
 	const studio = process.platform === 'darwin'
 		? [
@@ -171,24 +131,6 @@ function resolveAndroidStudioPath(): string | null {
 	return [resolveBinary('studio'), ...studio].find((path) => path && existsSync(path)) ?? null;
 }
 
-function resolveSdkPath(adbPath: string | null, emulatorPath: string | null): string | null {
-	const explicitPath = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || null;
-	const candidates = [
-		explicitPath,
-		sdkPathFromTool(adbPath, 'platform-tools'),
-		sdkPathFromTool(emulatorPath, 'emulator'),
-		defaultSdkPath()
-	].filter((path): path is string => Boolean(path));
-	return candidates.find((path) => existsSync(path)) ?? explicitPath ?? candidates[0] ?? null;
-}
-
-function sdkExecutable(sdkPath: string | null, directory: string, name: string): string | null {
-	if (!sdkPath) return null;
-	const executable = process.platform === 'win32' ? `${name}.exe` : name;
-	const path = join(sdkPath, directory, executable);
-	return existsSync(path) ? path : null;
-}
-
 async function run(binary: string | null, args: string[]) {
 	if (!binary) return null;
 	return tryRun(runner, [binary, ...args], PROBE_TIMEOUT_MS);
@@ -199,36 +141,29 @@ function toolStatus(path: string | null, version: string | null): MobileDevToolS
 }
 
 export async function inspectMobileDev(): Promise<MobileDevInspection> {
+	await refreshProcessPath();
 	const managedRoot = getMobileInstallRoot();
 	const flutterPath = resolveBinary('flutter');
-	const flutterSdkPath = flutterRoot(flutterPath);
+	const flutterSdkPath = resolveFlutterSdkPath(flutterPath);
 	const flutterVersion = readVersionFile(flutterSdkPath ? join(flutterSdkPath, 'version') : null);
 	const dartVersion = readVersionFile(flutterSdkPath ? join(flutterSdkPath, 'bin', 'cache', 'dart-sdk', 'version') : null);
-	let adbPath = resolveBinary('adb');
-	let emulatorPath = resolveBinary('emulator');
-	let sdkPath = resolveSdkPath(adbPath, emulatorPath);
-	adbPath ??= sdkExecutable(sdkPath, 'platform-tools', 'adb');
-	emulatorPath ??= sdkExecutable(sdkPath, 'emulator', 'emulator');
-	sdkPath = resolveSdkPath(adbPath, emulatorPath);
-	const managedJava = managedRoot ? join(managedRoot, 'jdk', '17', process.platform === 'darwin' ? 'Contents/Home' : '', 'bin', process.platform === 'win32' ? 'java.exe' : 'java') : null;
-	const javaPath = resolveJavaPath() ?? (managedJava && existsSync(managedJava) ? managedJava : null);
-	const managedAndroidCli = managedRoot ? join(managedRoot, 'bin', process.platform === 'win32' ? 'android.exe' : 'android') : null;
-	const sdkManager = sdkPath ? join(sdkPath, 'cmdline-tools', 'latest', 'bin', process.platform === 'win32' ? 'sdkmanager.bat' : 'sdkmanager') : null;
-	const androidCliPath = resolveBinary('android') ?? resolveBinary('sdkmanager') ?? (sdkManager && existsSync(sdkManager) ? sdkManager : null) ?? (managedAndroidCli && existsSync(managedAndroidCli) ? managedAndroidCli : null);
+	const sdkPath = resolveAndroidSdkPath();
+	const adbPath = resolveAndroidTool('adb', sdkPath);
+	const emulatorPath = resolveAndroidTool('emulator', sdkPath);
+	const androidCliPath = resolveAndroidTool('android', sdkPath) ?? resolveAndroidTool('sdkmanager', sdkPath);
+	const java = await resolveJavaToolchain();
 	const androidStudioPath = resolveAndroidStudioPath();
 
-	const [adbVersionResult, deviceResult, emulatorVersionResult, avdResult, javaResult] =
+	const [adbVersionResult, deviceResult, emulatorVersionResult, avdResult] =
 		await Promise.all([
 			run(adbPath, ['version']),
 			run(adbPath, ['devices', '-l']),
 			run(emulatorPath, ['-version']),
-			run(emulatorPath, ['-list-avds']),
-			run(javaPath, ['-version'])
+			run(emulatorPath, ['-list-avds'])
 		]);
 
 	const adbOutput = `${adbVersionResult?.stdout ?? ''}\n${adbVersionResult?.stderr ?? ''}`;
 	const emulatorOutput = `${emulatorVersionResult?.stdout ?? ''}\n${emulatorVersionResult?.stderr ?? ''}`;
-	const javaOutput = `${javaResult?.stdout ?? ''}\n${javaResult?.stderr ?? ''}`;
 	const sdkPlatforms = directoryNames(sdkPath ? join(sdkPath, 'platforms') : null).filter((name) => name.startsWith('android-'));
 	const sdkBuildTools = directoryNames(sdkPath ? join(sdkPath, 'build-tools') : null);
 	const sdkHasComponents =
@@ -266,19 +201,13 @@ export async function inspectMobileDev(): Promise<MobileDevInspection> {
 			avds,
 			avdProfiles: avds.map(readAndroidAvdProfile)
 		},
-		java: toolStatus(
-			javaPath,
-			parseToolVersion(javaOutput, /(?:openjdk|java) version\s+"?([^\s"]+)/i) ??
-				parseToolVersion(javaOutput, /\bopenjdk\s+([^\s]+)/i)
-		),
+		java: toolStatus(java?.path ?? null, java?.version ?? null),
 		devices: deviceResult?.code === 0 ? parseAndroidDevices(deviceResult.stdout) : []
 	};
 }
 
 export async function launchAndroidEmulator(avdName: string): Promise<void> {
-	const foundEmulatorPath = resolveBinary('emulator');
-	const sdkPath = resolveSdkPath(resolveBinary('adb'), foundEmulatorPath);
-	const emulatorPath = foundEmulatorPath ?? sdkExecutable(sdkPath, 'emulator', 'emulator');
+	const emulatorPath = resolveAndroidTool('emulator');
 	if (!emulatorPath) throw new Error('Android Emulator was not found in the Android SDK.');
 
 	const avdResult = await run(emulatorPath, ['-list-avds']);
@@ -295,12 +224,6 @@ export async function launchAndroidEmulator(avdName: string): Promise<void> {
 	child.unref();
 }
 
-function resolveAdbPath(): string | null {
-	const foundAdbPath = resolveBinary('adb');
-	const sdkPath = resolveSdkPath(foundAdbPath, resolveBinary('emulator'));
-	return foundAdbPath ?? sdkExecutable(sdkPath, 'platform-tools', 'adb');
-}
-
 async function findRunningEmulator(avdName: string, adbPath: string): Promise<string | null> {
 	const devices = await run(adbPath, ['devices', '-l']);
 	if (!devices || devices.code !== 0) return null;
@@ -314,7 +237,7 @@ async function findRunningEmulator(avdName: string, adbPath: string): Promise<st
 }
 
 export async function getAndroidEmulatorTarget(avdName: string): Promise<{ serial: string; ready: boolean } | null> {
-	const adbPath = resolveAdbPath();
+	const adbPath = resolveAndroidTool('adb');
 	if (!adbPath) throw new Error('Android Debug Bridge (adb) was not found in the Android SDK.');
 	const serial = await findRunningEmulator(avdName, adbPath);
 	if (!serial) return null;
@@ -328,14 +251,14 @@ export async function getAndroidEmulatorStatus(avdName: string): Promise<{ runni
 }
 
 export async function isAndroidEmulatorRunning(): Promise<boolean> {
-	const adbPath = resolveAdbPath();
+	const adbPath = resolveAndroidTool('adb');
 	if (!adbPath) return false;
 	const devices = await run(adbPath, ['devices', '-l']);
 	return devices?.code === 0 && parseAndroidDevices(devices.stdout).some((device) => device.emulator && device.status === 'device');
 }
 
 export async function stopAndroidEmulator(avdName: string): Promise<void> {
-	const adbPath = resolveAdbPath();
+	const adbPath = resolveAndroidTool('adb');
 	if (!adbPath) throw new Error('Android Debug Bridge (adb) was not found in the Android SDK.');
 	const serial = await findRunningEmulator(avdName, adbPath);
 	if (!serial) throw new Error(`Android Emulator ${avdName} is not running.`);

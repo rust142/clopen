@@ -1,14 +1,15 @@
 import { t } from 'elysia';
 import { basename } from 'node:path';
 import { stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { createRouter } from '$shared/utils/ws-server';
 import { getAndroidAvdDownloadSize, getAndroidEmulatorStatus, inspectMobileDev, isAndroidEmulatorRunning, launchAndroidEmulator, stopAndroidEmulator } from '../../mobile-dev/service';
 import { scanFlutterProject } from '../../mobile-dev/project';
-import { getCurrentFlutterRun, getFlutterRunStatus, sendFlutterRunInput, startFlutterRun, startFlutterTool, stopFlutterRun } from '../../mobile-dev/flutter-run';
+import { getCurrentFlutterRun, getFlutterRunStatus, resolveFlutterToolScope, sendFlutterRunInput, startFlutterRun, startFlutterTool, stopFlutterRun } from '../../mobile-dev/flutter-run';
 import { addMobileDevEnvironment, inspectMobileDevEnvironment } from '../../mobile-dev/environment';
 import { setMobileInstallRoot } from '../../mobile-dev/config';
 import { inspectFvm, removeFvmVersion, setFvmGlobalVersion } from '../../mobile-dev/fvm';
-import { getLogcatStatus, startLogcat, stopLogcat } from '../../mobile-dev/logcat';
+import { getLogcatStatus, startLogcat, stopConnectionLogcats, stopLogcat } from '../../mobile-dev/logcat';
 import { requireProjectWorkspace } from '../access';
 import { resolveFilePath } from '../files/path-access';
 import { ws } from '$backend/utils/ws';
@@ -233,16 +234,20 @@ export const mobileDevRouter = createRouter()
 			response: t.Object({ sessionId: t.String(), command: t.String() })
 		},
 		async ({ data, conn }) => {
-			if (Boolean(data.projectId) === Boolean(data.path)) throw new Error('Select one project or folder first.');
+			const scope = resolveFlutterToolScope(data.action, data);
 			let projectId: string | null = null;
 			let projectPath: string;
 			if (data.projectId) {
 				const workspace = requireProjectWorkspace(conn, data.projectId);
 				projectId = workspace.project.id;
 				projectPath = workspace.root;
-			} else {
+			} else if (data.path) {
 				projectPath = await resolveFilePath(data.path!);
 				if (!(await stat(projectPath)).isDirectory()) throw new Error('Select a Flutter project folder.');
+			} else if (scope === 'toolchain') {
+				projectPath = tmpdir();
+			} else {
+				throw new Error('Select a project or folder first.');
 			}
 			const connectionId = ws.getConnectionId(conn);
 			if (!connectionId) throw new Error('WebSocket connection is not ready.');
@@ -275,7 +280,18 @@ export const mobileDevRouter = createRouter()
 		async ({ data, conn }) => {
 			const connectionId = ws.getConnectionId(conn);
 			if (!connectionId) throw new Error('WebSocket connection is not ready.');
-			return startLogcat(data.deviceSerial, connectionId, ws.getUserId(conn));
+			const userId = ws.getUserId(conn);
+			let closed = false;
+			const cleanup = () => { closed = true; stopConnectionLogcats(connectionId); };
+			ws.addCleanup(conn, cleanup);
+			try {
+				const result = await startLogcat(data.deviceSerial, connectionId, userId);
+				if (closed) stopConnectionLogcats(connectionId);
+				return result;
+			} catch (cause) {
+				ws.removeCleanup(conn, cleanup);
+				throw cause;
+			}
 		}
 	)
 	.http(
@@ -360,6 +376,8 @@ export const mobileDevRouter = createRouter()
 				configured: t.Boolean(),
 				canConfigure: t.Boolean(),
 				target: nullableString,
+				javaPath: nullableString,
+				javaFromSystem: t.Boolean(),
 				missingEntries: t.Array(t.String())
 			})
 		},
@@ -374,6 +392,8 @@ export const mobileDevRouter = createRouter()
 				configured: t.Boolean(),
 				canConfigure: t.Boolean(),
 				target: nullableString,
+				javaPath: nullableString,
+				javaFromSystem: t.Boolean(),
 				missingEntries: t.Array(t.String())
 			})
 		},

@@ -26,7 +26,7 @@ import {
 } from '$frontend/stores/ui/workspace.svelte';
 import { themeStore, themes, setManualTheme, useSystemTheme } from '$frontend/stores/ui/theme.svelte';
 import { settings, updateSettings, applyFontSize } from '$frontend/stores/features/settings.svelte';
-import { openSettingsModal } from '$frontend/stores/ui/settings-modal.svelte';
+import { openSettingsModal, openStackEntry } from '$frontend/stores/ui/settings-modal.svelte';
 import { checkForUpdate, openWhatsNew } from '$frontend/stores/ui/update.svelte';
 import {
 	openNewProjectDialog,
@@ -507,10 +507,18 @@ export function getCommandActions(): CommandAction[] {
 	actions.push({
 		id: 'mobile-dev',
 		label: 'Mobile Dev',
-		description: 'Inspect the Android toolchain and launch an emulator',
+		description: 'Run Flutter projects on Android emulators',
 		icon: 'lucide:smartphone',
 		keywords: ['mobile', 'android', 'flutter', 'emulator', 'avd', 'sdk', 'device'],
 		run: openMobileDevDialog
+	});
+	actions.push({
+		id: 'mobile-dev-setup',
+		label: 'Mobile development setup',
+		description: 'Manage Flutter SDKs, Android tools, Java, and PATH',
+		icon: 'lucide:hammer',
+		keywords: ['settings', 'stack', 'flutter', 'fvm', 'android', 'sdk', 'java', 'jdk', 'path', 'licenses'],
+		run: () => openStackEntry('mobile-dev')
 	});
 
 	// ── Git hosting ─────────────────────────────────────────────────────────

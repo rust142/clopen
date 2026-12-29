@@ -104,6 +104,7 @@
 	let viewer: TerminalViewerHandle | null = null;
 	let terminalReady = $state(false);
 	let pendingBuffer = '';
+	let terminalInitToken = 0;
 	const cleanups: Array<() => void> = [];
 
 	const isRunning = $derived(sessionStatus === 'running');
@@ -164,11 +165,12 @@
 		}
 	}
 
-	async function initTerminal() {
-		if (!browser || !termContainer || viewer) return;
+	async function initTerminal(container: HTMLDivElement) {
+		if (!browser || viewer) return;
+		const token = ++terminalInitToken;
 
 		const { mountViewer } = await import('@myrialabs/ptykit/client');
-		viewer = await mountViewer(termContainer, {
+		const mounted = await mountViewer(container, {
 			// theme, font family, scrollback, convertEol, cursor all default in PtyKit;
 			// only the compact log-panel font size + grid are app-specific.
 			theme: 'dark',
@@ -176,6 +178,13 @@
 			cols: 120,
 			rows: 18
 		});
+		// The panel may have unmounted (session dismissed) or a newer mount may
+		// have started while the viewer module was loading.
+		if (token !== terminalInitToken || termContainer !== container) {
+			mounted.dispose();
+			return;
+		}
+		viewer = mounted;
 		terminalReady = true;
 
 		if (pendingBuffer) {
@@ -185,6 +194,7 @@
 	}
 
 	function disposeTerminal() {
+		terminalInitToken += 1;
 		if (viewer) {
 			viewer.dispose();
 			viewer = null;
@@ -193,9 +203,15 @@
 	}
 
 	$effect(() => {
-		if (termContainer && !viewer) {
-			initTerminal();
+		const container = termContainer;
+		if (!container) {
+			// Output panel unmounted (Dismiss / success): drop the old viewer so a
+			// later install mounts a fresh one into the new container.
+			disposeTerminal();
+			return;
 		}
+		if (!viewer) void initTerminal(container);
+		return () => disposeTerminal();
 	});
 
 	onMount(() => {
@@ -271,6 +287,7 @@
 		expanded = true;
 		errorMessage = null;
 		exitCode = null;
+		sessionId = null;
 		sessionStatus = 'running';
 		pendingBuffer = '';
 		viewer?.clear();

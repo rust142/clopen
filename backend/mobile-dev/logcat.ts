@@ -28,6 +28,7 @@ interface LogcatSession {
 }
 
 const sessions = new Map<string, LogcatSession>();
+const startingOwners = new Set<string>();
 
 function ownsSession(session: LogcatSession, connectionId: string, userId: string | null): boolean {
 	return session.ownerUserId ? session.ownerUserId === userId : session.ownerConnectionId === connectionId;
@@ -79,50 +80,65 @@ export async function startLogcat(
 	userId: string | null
 ): Promise<{ sessionId: string; deviceSerial: string; deviceModel: string | null; emulator: boolean }> {
 	if (!deviceSerial || deviceSerial.length > 256) throw new Error('Select an Android device for Logcat.');
-	const activeSession = [...sessions.values()].find((session) =>
-		ownsSession(session, connectionId, userId) && (session.status === 'running' || session.status === 'stopping')
+	const owner = userId ? `user:${userId}` : `connection:${connectionId}`;
+	if (startingOwners.has(owner)) throw new Error('A Logcat session is already starting.');
+	const activeSession = [...sessions.values()].find(
+		(session) =>
+			ownsSession(session, connectionId, userId) && (session.status === 'running' || session.status === 'stopping')
 	);
 	if (activeSession) throw new Error('Stop the current Logcat session before starting another.');
+	startingOwners.add(owner);
+	try {
+		const inspection = await inspectMobileDev();
+		const device = inspection.devices.find((entry) => entry.serial === deviceSerial);
+		if (!device)
+			throw new Error('The selected Android device is no longer connected. Refresh the device list and try again.');
+		if (device.status !== 'device')
+			throw new Error(`Android device ${deviceSerial} is ${device.status}. Authorize it before starting Logcat.`);
+		const adb = inspection.adb.path;
+		if (!adb) throw new Error('Android Debug Bridge was not found. Install Android Command-line Tools first.');
 
-	const inspection = await inspectMobileDev();
-	const device = inspection.devices.find((entry) => entry.serial === deviceSerial);
-	if (!device) throw new Error('The selected Android device is no longer connected. Refresh the device list and try again.');
-	if (device.status !== 'device') throw new Error(`Android device ${deviceSerial} is ${device.status}. Authorize it before starting Logcat.`);
-	const adb = inspection.adb.path;
-	if (!adb) throw new Error('Android Debug Bridge was not found. Install Android Command-line Tools first.');
-
-	const child = Bun.spawn([adb, '-s', device.serial, 'logcat', '-v', 'time'], {
-		stdin: 'ignore',
-		stdout: 'pipe',
-		stderr: 'pipe',
-		env: process.env
-	});
-	const session: LogcatSession = {
-		id: randomUUID(),
-		ownerConnectionId: connectionId,
-		ownerUserId: userId,
-		deviceSerial: device.serial,
-		deviceModel: device.model,
-		emulator: device.emulator,
-		child,
-		status: 'running',
-		exitCode: null,
-		chunks: [],
-		nextSequence: 1,
-		outputChars: 0,
-		retentionTimer: null
-	};
-	sessions.set(session.id, session);
-	void Promise.all([consumeOutput(child.stdout, session), consumeOutput(child.stderr, session, '[adb] '), child.exited]).then(([, , exitCode]) => {
-		session.exitCode = exitCode;
-		session.status = session.status === 'stopping' || exitCode === 0 ? 'stopped' : 'failed';
-		scheduleSessionCleanup(session);
-	}).catch((cause: unknown) => {
-		appendOutput(session, `\nLogcat process failed: ${cause instanceof Error ? cause.message : String(cause)}\n`);
-		session.status = 'failed';
-		scheduleSessionCleanup(session);
-	});
-	return { sessionId: session.id, deviceSerial: device.serial, deviceModel: device.model, emulator: device.emulator };
+		const child = Bun.spawn([adb, '-s', device.serial, 'logcat', '-v', 'time'], {
+			stdin: 'ignore',
+			stdout: 'pipe',
+			stderr: 'pipe',
+			env: process.env
+		});
+		const session: LogcatSession = {
+			id: randomUUID(),
+			ownerConnectionId: connectionId,
+			ownerUserId: userId,
+			deviceSerial: device.serial,
+			deviceModel: device.model,
+			emulator: device.emulator,
+			child,
+			status: 'running',
+			exitCode: null,
+			chunks: [],
+			nextSequence: 1,
+			outputChars: 0,
+			retentionTimer: null
+		};
+		sessions.set(session.id, session);
+		void Promise.all([
+			consumeOutput(child.stdout, session),
+			consumeOutput(child.stderr, session, '[adb] '),
+			child.exited
+		])
+			.then(([, , exitCode]) => {
+				session.exitCode = exitCode;
+				session.status = session.status === 'stopping' || exitCode === 0 ? 'stopped' : 'failed';
+				scheduleSessionCleanup(session);
+			})
+			.catch((cause: unknown) => {
+				appendOutput(session, `\nLogcat process failed: ${cause instanceof Error ? cause.message : String(cause)}\n`);
+				session.status = 'failed';
+				scheduleSessionCleanup(session);
+			});
+		return { sessionId: session.id, deviceSerial: device.serial, deviceModel: device.model, emulator: device.emulator };
+	} finally {
+		startingOwners.delete(owner);
+	}
 }
 
 export function getLogcatStatus(sessionId: string, connectionId: string, userId: string | null, after: number) {
@@ -147,5 +163,17 @@ export function stopLogcat(sessionId: string, connectionId: string, userId: stri
 	if (session.status !== 'running') return { stopping: false };
 	session.status = 'stopping';
 	session.child.kill();
+	const timer = setTimeout(() => {
+		if (session.status === 'stopping') session.child.kill('SIGKILL');
+	}, 2_500);
+	timer.unref();
 	return { stopping: true };
+}
+
+export function stopConnectionLogcats(connectionId: string): void {
+	for (const session of sessions.values()) {
+		if (session.ownerConnectionId === connectionId && session.status === 'running') {
+			stopLogcat(session.id, connectionId, session.ownerUserId);
+		}
+	}
 }

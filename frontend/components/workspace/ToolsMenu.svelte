@@ -149,7 +149,7 @@
 				},
 				{
 					label: 'Mobile Dev',
-					description: 'Inspect the Android toolchain and launch an emulator',
+					description: 'Run Flutter projects on Android emulators',
 					icon: 'lucide:smartphone',
 					onClick: onMobileDev,
 					count: 0,

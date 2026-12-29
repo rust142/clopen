@@ -94,6 +94,8 @@ export interface MobileDevEnvironmentStatus {
 	configured: boolean;
 	canConfigure: boolean;
 	target: string | null;
+	javaPath: string | null;
+	javaFromSystem: boolean;
 	missingEntries: string[];
 }
 
@@ -117,20 +119,4 @@ export interface MobileFlutterRunSnapshot {
 	output: MobileFlutterRunOutput[];
 	nextSequence: number;
 	truncated: boolean;
-}
-
-export interface MobileFvmVersion {
-	name: string;
-	flutterVersion: string;
-	dartVersion: string | null;
-	directory: string;
-	isSetup: boolean;
-}
-
-export interface MobileFvmState {
-	installed: boolean;
-	path: string | null;
-	cachePath: string | null;
-	globalVersion: string | null;
-	versions: MobileFvmVersion[];
 }

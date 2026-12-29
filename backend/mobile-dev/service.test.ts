@@ -4,11 +4,22 @@ import { parseAndroidSystemImagePackage } from './system-images';
 import { parseFvmReleases, parseFvmVersions } from './fvm';
 import { parseFlutterPubspec, parseMakefileTargets } from './project';
 import { buildPosixEnvironmentLines, parsePosixProfile, selectEnvironmentPathEntries } from './environment';
-import { buildFlutterRunCommand, parseFlutterRunArguments } from './flutter-run';
+import { buildFlutterRunCommand, parseFlutterRunArguments, resolveFlutterToolScope } from './flutter-run';
 import { hasAndroidAvdSelection } from '$shared/types/mobile-dev';
 import { matchesFlutterVersionConstraint, recommendFlutterVersions } from '$shared/utils/flutter-version-constraint';
 
 describe('mobile development probes', () => {
+	test('allows only toolchain checks to run without a project or folder', () => {
+		expect(resolveFlutterToolScope('doctor', {})).toBe('toolchain');
+		expect(resolveFlutterToolScope('licenses', {})).toBe('toolchain');
+		expect(resolveFlutterToolScope('clean', { projectId: 'project' })).toBe('project');
+		expect(resolveFlutterToolScope('pub-get', { path: '/project' })).toBe('folder');
+		for (const action of ['clean', 'pub-get', 'analyze'] as const) {
+			expect(() => resolveFlutterToolScope(action, {})).toThrow('Select a project or folder');
+		}
+		expect(() => resolveFlutterToolScope('doctor', { projectId: 'project', path: '/project' })).toThrow('Select one project or folder');
+	});
+
 	test('parses AVD names and ignores empty lines', () => {
 		expect(parseAvds('\r\nPixel_8_API_35\r\nSmall phone\n')).toEqual(['Pixel_8_API_35', 'Small phone']);
 	});
