@@ -7,7 +7,6 @@
 		projectState,
 		setCurrentProject,
 		removeProject,
-		addProject,
 		reorderProjects
 	} from '$frontend/stores/core/projects.svelte';
 	import { workspaceState, toggleNavigator } from '$frontend/stores/ui/workspace.svelte';
@@ -15,7 +14,7 @@
 	import { openSettingsModal } from '$frontend/stores/ui/settings-modal.svelte';
 	import { openRenameProject } from '$frontend/stores/ui/project-move.svelte';
 	import { projectStatusService } from '$frontend/services/project';
-	import { getProjectStatusColor } from '$frontend/stores/core/presence.svelte';
+	import { getProjectStatusColor, getProjectsStatus } from '$frontend/stores/core/presence.svelte';
 	import type { Project } from '$shared/types/database/schema';
 	import { debug } from '$shared/utils/logger';
 	import { settings } from '$frontend/stores/features/settings.svelte';
@@ -31,16 +30,14 @@
 	import SshClientModal from '$frontend/components/ssh-client/SshClientModal.svelte';
 	import PortsModal from '$frontend/components/ports/PortsModal.svelte';
 	import ContainersModal from '$frontend/components/containers/ContainersModal.svelte';
-	import NetworkModal from '$frontend/components/network/NetworkModal.svelte';
 	import MemoryModal from '$frontend/components/memory/MemoryModal.svelte';
 	import NotesModal from '$frontend/components/notes/NotesModal.svelte';
 	import DeploymentsModal from '$frontend/components/deployments/DeploymentsModal.svelte';
-	import MobileDevModal from '$frontend/components/mobile-dev/MobileDevModal.svelte';
-	import FlutterRunDock from '$frontend/components/mobile-dev/FlutterRunDock.svelte';
-	import FlutterRunOutputWindow from '$frontend/components/mobile-dev/FlutterRunOutputWindow.svelte';
 	import SettingButton from '$frontend/components/settings/SettingButton.svelte';
 	import ProjectInfoModal from '$frontend/components/workspace/ProjectInfoModal.svelte';
 	import { openProjectMenu } from '$frontend/services/project/project-menu';
+	import { openGroupMenu } from '$frontend/services/project/group-menu';
+	import { addProjectFromFolder } from '$frontend/services/project/add-project';
 	import {
 		projectSelectionState,
 		enterSelectionMode,
@@ -56,7 +53,8 @@
 		listedProjects,
 		isProjectArchived,
 		moveProjectsToSection,
-		projectSectionId
+		projectSectionId,
+		visibleGroupIds
 	} from '$frontend/stores/ui/project-selection.svelte';
 	import {
 		projectGroupsState,
@@ -64,7 +62,8 @@
 		openCreateProjectGroup,
 		openProjectGroupPicker,
 		toggleProjectGroupCollapsed,
-		closeAddProjectToGroup,
+		setProjectGroupsCollapsed,
+		placeProjectGroup,
 		groupRowDuration
 	} from '$frontend/stores/ui/project-groups.svelte';
 	import {
@@ -93,15 +92,13 @@
 		openContainersDialog,
 		closePortsDialog,
 		openNetworkDialog,
-		closeNetworkDialog,
 		openMemoryDialog,
 		closeMemoryDialog,
 		openNotesDialog,
 		closeNotesDialog,
 		openDeploymentsDialog,
 		closeDeploymentsDialog,
-		openMobileDevDialog,
-		closeMobileDevDialog
+		openMobileDevDialog
 	} from '$frontend/stores/ui/quick-panels.svelte';
 
 	// State
@@ -117,6 +114,7 @@
 	let tooltipX = $state(0);
 	let draggedProjectId = $state<string | null>(null);
 	let dragOverProjectId = $state<string | null>(null);
+	let draggedGroupId = $state<string | null>(null);
 	let expandedListEl = $state<HTMLElement>();
 	let collapsedListEl = $state<HTMLElement>();
 
@@ -132,6 +130,12 @@
 	const searching = $derived(Boolean(searchQuery.trim()));
 	const hasUserGroups = $derived(projectGroupsState.groups.some((g) => !isBuiltinGroup(g.id)));
 	const dragging = $derived(draggedProjectId !== null);
+
+	// Groups with a header, whatever the search shows: what "Collapse all" acts on.
+	const headerGroupIds = $derived(visibleGroupIds(projectState.projects));
+	const anyGroupOpen = $derived(
+		projectGroupsState.groups.some((g) => !g.collapsed && headerGroupIds.includes(g.id))
+	);
 
 	// A group's name matches too, so typing "office" lists every project in it.
 	function matchesSearch(p: Project): boolean {
@@ -191,6 +195,12 @@
 		return section.projects.filter((p) => p.id === currentProjectId);
 	}
 
+	/** Projects of a section that are folded away, so its header can show their activity. */
+	function hiddenRowIds(section: ProjectSection<Project>): string[] {
+		const shown = sectionRows(section);
+		return section.projects.filter((p) => !shown.includes(p)).map((p) => p.id);
+	}
+
 	// What the selection toolbar counts and acts on: the rows on screen, so a
 	// bulk action never reaches a project folded away inside a group.
 	const shownProjects = $derived(sections.flatMap((section) => sectionRows(section)));
@@ -240,47 +250,6 @@
 		projectStatusService.startTracking(project.id);
 
 		// Update last opened (handled by projects:get in setCurrentProject)
-	}
-
-	// Create project from folder
-	async function createProjectFromFolder(folderPath: string, folderName: string) {
-		const targetGroupId = projectGroupsState.addProjectGroupId;
-		try {
-			closeNewProjectDialog();
-
-			// Check if already exists
-			const existing = projectState.projects.find((p) => p.path === folderPath);
-			if (existing) {
-				if (targetGroupId && projectGroupsState.groups.some((group) => group.id === targetGroupId)) {
-					moveProjectsToSection([existing.id], targetGroupId);
-				}
-				await selectProject(existing);
-				return;
-			}
-
-			const newProject = await ws.http('projects:create', { path: folderPath });
-
-			addProject(newProject);
-			if (targetGroupId && projectGroupsState.groups.some((group) => group.id === targetGroupId)) {
-				moveProjectsToSection([newProject.id], targetGroupId);
-			}
-			await setCurrentProject(newProject);
-		} catch (error) {
-			debug.error('workspace', 'Failed to create project:', error);
-			addNotification({
-				type: 'error',
-				title: 'Error',
-				message: 'Failed to create project',
-				duration: 5000
-			});
-		} finally {
-			closeAddProjectToGroup();
-		}
-	}
-
-	function closeProjectFolderDialog(): void {
-		closeNewProjectDialog();
-		closeAddProjectToGroup();
 	}
 
 	// Delete project
@@ -456,7 +425,8 @@
 	}
 
 	function handleProjectDragOver(event: DragEvent, projectId: string) {
-		if (!canReorderProjects() || draggedProjectId === projectId) return;
+		// Without a dragged project this is a group being moved; rows do not take it.
+		if (!draggedProjectId || !canReorderProjects() || draggedProjectId === projectId) return;
 		event.preventDefault();
 		if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
 		dragOverProjectId = projectId;
@@ -484,7 +454,21 @@
 		}
 	}
 
+	function handleGroupDragStart(event: DragEvent, groupId: string) {
+		draggedGroupId = groupId;
+		if (event.dataTransfer) {
+			event.dataTransfer.effectAllowed = 'move';
+			event.dataTransfer.setData('text/plain', groupId);
+		}
+	}
+
+	/** A header takes a project (into its section) or another group (into its place). */
 	function handleGroupHeaderDrop(sectionId: string) {
+		if (draggedGroupId) {
+			placeProjectGroup(draggedGroupId, sectionId);
+			draggedGroupId = null;
+			return;
+		}
 		const sourceProjectId = draggedProjectId;
 		draggedProjectId = null;
 		dragOverProjectId = null;
@@ -576,6 +560,18 @@
 					>
 						<span>Projects</span>
 						<div class="flex items-center gap-1">
+							{#if headerGroupIds.length > 1}
+								<button
+									type="button"
+									class="flex items-center justify-center w-6 h-6 bg-transparent border-none rounded-md text-slate-600 dark:text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/20 hover:text-violet-600 disabled:opacity-40 disabled:pointer-events-none"
+									onclick={() => setProjectGroupsCollapsed(headerGroupIds, anyGroupOpen)}
+									disabled={searching}
+									aria-label={anyGroupOpen ? 'Collapse all groups' : 'Expand all groups'}
+									title={anyGroupOpen ? 'Collapse all groups' : 'Expand all groups'}
+								>
+									<Icon name={anyGroupOpen ? 'lucide:chevrons-down-up' : 'lucide:chevrons-up-down'} class="w-4 h-4" />
+								</button>
+							{/if}
 							<button
 								type="button"
 								class="flex items-center justify-center w-6 h-6 bg-transparent border-none rounded-md text-slate-600 dark:text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/20 hover:text-violet-600"
@@ -766,25 +762,42 @@
 						<div
 							class="flex flex-col items-center gap-3 py-8 px-4 text-slate-600 dark:text-slate-500 text-sm text-center"
 						>
-							<Icon name="lucide:folder-plus" class="w-8 h-8 opacity-40" />
-							<span>No projects yet</span>
-							<button
-								type="button"
-								class="py-2 px-4 bg-violet-500/10 dark:bg-violet-500/15 border border-violet-500/20 dark:border-violet-500/30 rounded-lg text-violet-600 text-xs font-medium cursor-pointer transition-all duration-150 hover:bg-violet-500/20 dark:hover:bg-violet-500/25"
-								onclick={openNewProjectDialog}
-							>
-								Add your first project
-							</button>
+							{#if searching}
+								<Icon name="lucide:search-x" class="w-8 h-8 opacity-40" />
+								<span>No projects found</span>
+								<button
+									type="button"
+									class="text-xs text-violet-600 dark:text-violet-400 underline bg-transparent border-none cursor-pointer hover:text-violet-700 dark:hover:text-violet-300"
+									onclick={() => (searchQuery = '')}
+								>
+									Clear search
+								</button>
+							{:else}
+								<Icon name="lucide:folder-plus" class="w-8 h-8 opacity-40" />
+								<span>No projects yet</span>
+								<button
+									type="button"
+									class="py-2 px-4 bg-violet-500/10 dark:bg-violet-500/15 border border-violet-500/20 dark:border-violet-500/30 rounded-lg text-violet-600 text-xs font-medium cursor-pointer transition-all duration-150 hover:bg-violet-500/20 dark:hover:bg-violet-500/25"
+									onclick={openNewProjectDialog}
+								>
+									Add your first project
+								</button>
+							{/if}
 						</div>
 					{:else}
 						{#each sections as section (section.group.id)}
 							{#if sectionHasHeader(section)}
 								<ProjectGroupHeader
 									group={section.group}
-									count={section.projects.length}
+									projectIds={section.projects.map((p) => p.id)}
+									hiddenIds={hiddenRowIds(section)}
 									forceOpen={searching}
-									dropEnabled={dragging}
+									dropEnabled={dragging || (draggedGroupId !== null && draggedGroupId !== section.group.id)}
 									onDrop={handleGroupHeaderDrop}
+									dragEnabled={!searching && !selectionActive && headerGroupIds.length > 1}
+									dragged={draggedGroupId === section.group.id}
+									onDragStart={handleGroupDragStart}
+									onDragEnd={() => (draggedGroupId = null)}
 								/>
 							{/if}
 							{#each sectionRows(section) as project (project.id)}
@@ -799,9 +812,7 @@
 									class="shrink-0 py-1.5 pl-6 pr-2 text-3xs text-slate-400 dark:text-slate-500"
 									transition:slide={{ duration: groupRowDuration() }}
 								>
-									{isBuiltinGroup(section.group.id)
-										? 'Drag a project here, or use “Move to group…” from its menu.'
-										: 'Drag a project here, or choose “Add project” from this group’s menu.'}
+									Drag a project here, or choose “Add project” from this group’s menu.
 								</p>
 							{/if}
 						{/each}
@@ -879,11 +890,14 @@
 				{#each collapsedSections as section (section.group.id)}
 					{#if sectionHasHeader(section)}
 						{@const group = section.group}
+						{@const hiddenStatus = getProjectsStatus(hiddenRowIds(section))}
 						<button
 							type="button"
-							class="flex items-center justify-center gap-0.5 w-9 shrink-0 mt-3 pt-1.5 border-t border-slate-200 dark:border-slate-700 bg-transparent text-3xs font-semibold tracking-wide cursor-pointer transition-colors text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200"
+							class="flex items-center justify-center gap-0.5 relative w-9 shrink-0 mt-3 pt-1.5 border-t border-slate-200 dark:border-slate-700 bg-transparent text-3xs font-semibold tracking-wide cursor-pointer transition-colors text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200"
 							onclick={() => toggleProjectGroupCollapsed(group.id)}
-							title="{group.name} ({section.projects.length}) — {group.collapsed ? 'expand' : 'collapse'}"
+							oncontextmenu={(event) =>
+								openGroupMenu(group, event, { projectIds: section.projects.map((p) => p.id), selectable: false })}
+							title="{group.name} ({section.projects.length}) — {hiddenStatus ? `${hiddenStatus.label.toLowerCase()} — ` : ''}{group.collapsed ? 'expand' : 'collapse'}"
 							aria-label="{group.collapsed ? 'Expand' : 'Collapse'} group {group.name}"
 							aria-expanded={!group.collapsed}
 						>
@@ -897,6 +911,9 @@
 								<Icon name="lucide:folder-minus" class="w-3 h-3 shrink-0" />
 							{:else}
 								<span>{groupInitials(group.name)}</span>
+							{/if}
+							{#if hiddenStatus}
+								<span class="absolute -top-1 right-0 w-2 h-2 rounded-full {hiddenStatus.color}"></span>
 							{/if}
 						</button>
 					{/if}
@@ -950,8 +967,8 @@
 <!-- Folder Browser (includes its own Modal) -->
 <FolderBrowser
 	bind:isOpen={quickPanelsState.newProjectOpen}
-	onClose={closeProjectFolderDialog}
-	onSelect={createProjectFromFolder}
+	onClose={closeNewProjectDialog}
+	onSelect={addProjectFromFolder}
 />
 
 <!-- Delete Confirmation Dialog -->
@@ -1067,16 +1084,12 @@
 <SshClientModal bind:isOpen={quickPanelsState.sshClientOpen} onClose={closeSshClientDialog} />
 <PortsModal bind:isOpen={quickPanelsState.portsOpen} onClose={closePortsDialog} />
 <ContainersModal bind:isOpen={quickPanelsState.containersOpen} onClose={closeContainersDialog} />
-<NetworkModal bind:isOpen={quickPanelsState.networkOpen} onClose={closeNetworkDialog} />
 <MemoryModal bind:isOpen={quickPanelsState.memoryOpen} onClose={closeMemoryDialog} />
 <NotesModal bind:isOpen={quickPanelsState.notesOpen} onClose={closeNotesDialog} />
 <DeploymentsModal
 	bind:isOpen={quickPanelsState.deploymentsOpen}
 	onClose={closeDeploymentsDialog}
 />
-<MobileDevModal bind:isOpen={quickPanelsState.mobileDevOpen} onClose={closeMobileDevDialog} />
-<FlutterRunDock />
-<FlutterRunOutputWindow />
 
 <ProjectInfoModal
 	bind:isOpen={showProjectInfo}

@@ -20,24 +20,21 @@
 	import SshClientModal from '$frontend/components/ssh-client/SshClientModal.svelte';
 	import PortsModal from '$frontend/components/ports/PortsModal.svelte';
 	import ContainersModal from '$frontend/components/containers/ContainersModal.svelte';
-	import NetworkModal from '$frontend/components/network/NetworkModal.svelte';
 	import MemoryModal from '$frontend/components/memory/MemoryModal.svelte';
 	import NotesModal from '$frontend/components/notes/NotesModal.svelte';
 	import DeploymentsModal from '$frontend/components/deployments/DeploymentsModal.svelte';
-	import MobileDevModal from '$frontend/components/mobile-dev/MobileDevModal.svelte';
-	import FlutterRunDock from '$frontend/components/mobile-dev/FlutterRunDock.svelte';
-	import FlutterRunOutputWindow from '$frontend/components/mobile-dev/FlutterRunOutputWindow.svelte';
 	import SettingButton from '$frontend/components/settings/SettingButton.svelte';
 	import type { Project } from '$shared/types/database/schema';
 	import FolderBrowser from '$frontend/components/common/form/FolderBrowser.svelte';
 	import ProjectInfoModal from '$frontend/components/workspace/ProjectInfoModal.svelte';
 	import { openProjectMenu } from '$frontend/services/project/project-menu';
+	import { addProjectFromFolder } from '$frontend/services/project/add-project';
 	import {
 		projectGroupsState,
 		getProjectGroup,
 		openCreateProjectGroup,
 		openProjectGroupPicker,
-		closeAddProjectToGroup,
+		setProjectGroupsCollapsed,
 		groupRowDuration
 	} from '$frontend/stores/ui/project-groups.svelte';
 	import {
@@ -65,15 +62,13 @@
 		openContainersDialog,
 		closePortsDialog,
 		openNetworkDialog,
-		closeNetworkDialog,
 		openMemoryDialog,
 		closeMemoryDialog,
 		openNotesDialog,
 		closeNotesDialog,
 		openDeploymentsDialog,
 		closeDeploymentsDialog,
-		openMobileDevDialog,
-		closeMobileDevDialog
+		openMobileDevDialog
 	} from '$frontend/stores/ui/quick-panels.svelte';
 	import { openCommandPalette } from '$frontend/stores/ui/command-palette.svelte';
 	import {
@@ -90,7 +85,7 @@
 		pruneProject,
 		listedProjects,
 		isProjectArchived,
-		moveProjectsToSection
+		visibleGroupIds
 	} from '$frontend/stores/ui/project-selection.svelte';
 
 	// Project dropdown state
@@ -131,6 +126,12 @@
 	const searching = $derived(Boolean(searchQuery.trim()));
 	const hasUserGroups = $derived(projectGroupsState.groups.some((g) => !isBuiltinGroup(g.id)));
 
+	// Groups with a header, whatever the search shows: what "Collapse all" acts on.
+	const headerGroupIds = $derived(visibleGroupIds(projectState.projects));
+	const anyGroupOpen = $derived(
+		projectGroupsState.groups.some((g) => !g.collapsed && headerGroupIds.includes(g.id))
+	);
+
 	// Same match as Desktop: name, path, or the name of the project's group.
 	function matchesSearch(p: Project): boolean {
 		if (!searchQuery.trim()) return true;
@@ -166,6 +167,12 @@
 	function sectionRows(section: ProjectSection<Project>): Project[] {
 		if (!section.group.collapsed || searching || !sectionHasHeader(section)) return section.projects;
 		return section.projects.filter((p) => p.id === projectState.currentProject?.id);
+	}
+
+	/** Projects of a section that are folded away, so its header can show their activity. */
+	function hiddenRowIds(section: ProjectSection<Project>): string[] {
+		const shown = sectionRows(section);
+		return section.projects.filter((p) => !shown.includes(p)).map((p) => p.id);
 	}
 
 	// What the selection toolbar counts and acts on: only the rows on screen.
@@ -328,47 +335,6 @@
 		showDeleteDialog = false;
 		projectToDelete = null;
 	}
-
-	async function createProjectFromFolder(folderPath: string, folderName: string) {
-		const targetGroupId = projectGroupsState.addProjectGroupId;
-		try {
-			closeNewProjectDialog();
-
-			const projects = await ws.http('projects:list', {});
-
-			const existingProject = projects
-				? projects.find((p: any) => p.path === folderPath)
-				: null;
-
-			if (existingProject) {
-				if (targetGroupId && projectGroupsState.groups.some((group) => group.id === targetGroupId)) {
-					moveProjectsToSection([existingProject.id], targetGroupId);
-				}
-				const { setCurrentProject } = await import('$frontend/stores/core/projects.svelte');
-				setCurrentProject(existingProject);
-				return;
-			}
-
-			const newProject = await ws.http('projects:create', { path: folderPath });
-
-			if (newProject) {
-				if (targetGroupId && projectGroupsState.groups.some((group) => group.id === targetGroupId)) {
-					moveProjectsToSection([newProject.id], targetGroupId);
-				}
-				const { setCurrentProject } = await import('$frontend/stores/core/projects.svelte');
-				setCurrentProject(newProject);
-			}
-		} catch (error) {
-			console.error('Failed to create project:', error);
-		} finally {
-			closeAddProjectToGroup();
-		}
-	}
-
-	function closeProjectFolderDialog(): void {
-		closeNewProjectDialog();
-		closeAddProjectToGroup();
-	}
 </script>
 
 <header
@@ -405,12 +371,12 @@
 			onDbClient={openDbClientDialog}
 					onSshClient={openSshClientDialog}
 					onPorts={openPortsDialog}
-					onContainers={openContainersDialog}
-					onNetwork={openNetworkDialog}
-					onMemory={openMemoryDialog}
-					onNotes={openNotesDialog}
-					onDeployments={() => openDeploymentsDialog()}
-					onMobileDev={openMobileDevDialog}
+			onContainers={openContainersDialog}
+			onNetwork={openNetworkDialog}
+			onMemory={openMemoryDialog}
+			onNotes={openNotesDialog}
+			onDeployments={() => openDeploymentsDialog()}
+			onMobileDev={openMobileDevDialog}
 		/>
 
 		<!-- Quick Search Button -->
@@ -436,6 +402,18 @@
 			<h2 class="text-base md:text-lg font-bold text-slate-900 dark:text-slate-100">Projects</h2>
 			<div class="flex items-center gap-2">
 				{#if !selectionActive}
+					{#if headerGroupIds.length > 1}
+						<button
+							type="button"
+							class="flex items-center justify-center w-8 h-8 bg-transparent border border-slate-200 dark:border-slate-700 rounded-lg text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-violet-600 disabled:opacity-40 disabled:pointer-events-none"
+							onclick={() => setProjectGroupsCollapsed(headerGroupIds, anyGroupOpen)}
+							disabled={searching}
+							aria-label={anyGroupOpen ? 'Collapse all groups' : 'Expand all groups'}
+							title={anyGroupOpen ? 'Collapse all groups' : 'Expand all groups'}
+						>
+							<Icon name={anyGroupOpen ? 'lucide:chevrons-down-up' : 'lucide:chevrons-up-down'} class="w-4 h-4" />
+						</button>
+					{/if}
 					<button
 						type="button"
 						class="flex items-center justify-center w-8 h-8 bg-transparent border border-slate-200 dark:border-slate-700 rounded-lg text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-violet-600"
@@ -725,7 +703,13 @@
 				{:else}
 					{#each sections as section (section.group.id)}
 						{#if sectionHasHeader(section)}
-							<ProjectGroupHeader group={section.group} count={section.projects.length} forceOpen={searching} />
+							<ProjectGroupHeader
+								group={section.group}
+								projectIds={section.projects.map((p) => p.id)}
+								hiddenIds={hiddenRowIds(section)}
+								forceOpen={searching}
+								onAddProject={closeProjectMenu}
+							/>
 						{/if}
 						{#each sectionRows(section) as project (project.id)}
 							<div transition:slide={{ duration: groupRowDuration() }}>
@@ -737,9 +721,7 @@
 								class="py-1 pl-6 pr-2 text-xs text-slate-400 dark:text-slate-500"
 								transition:slide={{ duration: groupRowDuration() }}
 							>
-								{isBuiltinGroup(section.group.id)
-									? 'Use “Move to group…” from a project’s menu to add it here.'
-									: 'Choose “Add project” from this group’s menu.'}
+								Choose “Add project” from this group’s menu.
 							</p>
 						{/if}
 					{/each}
@@ -752,8 +734,8 @@
 <!-- Folder Browser -->
 <FolderBrowser
 	bind:isOpen={quickPanelsState.newProjectOpen}
-	onClose={closeProjectFolderDialog}
-	onSelect={createProjectFromFolder}
+	onClose={closeNewProjectDialog}
+	onSelect={addProjectFromFolder}
 />
 
 <!-- Delete Confirmation Dialog -->
@@ -864,16 +846,12 @@
 <SshClientModal bind:isOpen={quickPanelsState.sshClientOpen} onClose={closeSshClientDialog} />
 <PortsModal bind:isOpen={quickPanelsState.portsOpen} onClose={closePortsDialog} />
 <ContainersModal bind:isOpen={quickPanelsState.containersOpen} onClose={closeContainersDialog} />
-<NetworkModal bind:isOpen={quickPanelsState.networkOpen} onClose={closeNetworkDialog} />
 <MemoryModal bind:isOpen={quickPanelsState.memoryOpen} onClose={closeMemoryDialog} />
 <NotesModal bind:isOpen={quickPanelsState.notesOpen} onClose={closeNotesDialog} />
 <DeploymentsModal
 	bind:isOpen={quickPanelsState.deploymentsOpen}
 	onClose={closeDeploymentsDialog}
 />
-<MobileDevModal bind:isOpen={quickPanelsState.mobileDevOpen} onClose={closeMobileDevDialog} />
-<FlutterRunDock />
-<FlutterRunOutputWindow />
 
 <ProjectInfoModal
 	bind:isOpen={showProjectInfo}
