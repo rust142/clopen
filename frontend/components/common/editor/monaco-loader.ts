@@ -46,8 +46,7 @@ export function initMonaco(): Promise<MonacoInstance> {
 		// From Clopen itself, never a CDN: a script on this page can do anything
 		// the signed-in owner can. Absolute, for the workers it starts from a blob.
 		loader.config({ paths: { vs: `${window.location.origin}${MONACO_PATH}` } });
-		monacoPromise = loader.init().then((loaded) => {
-			const monaco = loaded as MonacoInstance;
+		monacoPromise = loader.init().then((monaco) => {
 			configureCompilerOptions(monaco);
 			configureDiagnostics(monaco);
 			registerExtraLanguages(monaco);
@@ -185,7 +184,7 @@ export function getModelViewState(
 	return path ? viewStateRegistry.get(path) : undefined;
 }
 
-function configureCompilerOptions(monaco: MonacoInstance) {
+function configureCompilerOptions(monaco: typeof Monaco) {
 	const ts = monaco.typescript;
 	const compilerOptions = {
 		target: ts.ScriptTarget.Latest,
