@@ -26,6 +26,7 @@ export type SettingsSection =
 	| 'notifications'
 	| 'access'
 	| 'files'
+	| 'mobile-dev'
 	| 'machine'
 	| 'storage'
 	| 'system'
@@ -61,7 +62,7 @@ interface SettingsModalState {
 	 */
 	engineFocus: EngineType | null;
 	/** Entry of Engines → Install to open and scroll to, for a deep link. Consumed and cleared there. */
-	installFocus: 'preview-pack' | 'mobile-dev' | null;
+	installFocus: 'preview-pack' | null;
 	/**
 	 * Engine account to open for fixing (sign in again, replace a key), set by
 	 * "Sign in again" on a usage card. The engine's panel starts the fix and
@@ -193,6 +194,14 @@ export const settingsSections: SettingsSectionMeta[] = [
 		description: 'Project folders Clopen may open',
 		group: 'system',
 		keywords: ['folders', 'directory', 'workspace', 'project folder', 'allowed paths']
+	},
+	{
+		id: 'mobile-dev',
+		label: 'Mobile Development',
+		icon: 'lucide:smartphone',
+		description: 'Flutter, Android tools & emulators',
+		group: 'system',
+		keywords: ['mobile', 'flutter', 'fvm', 'android', 'emulator', 'avd', 'sdk', 'java', 'jdk', 'path', 'licenses', 'developer tools']
 	},
 	{
 		id: 'machine',

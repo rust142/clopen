@@ -67,7 +67,10 @@
 	}
 </script>
 
-<section aria-labelledby={headingId} class={`space-y-3 py-3 ${scope === 'project' ? 'border-t border-slate-200 dark:border-slate-800' : ''}`}>
+<section
+	aria-labelledby={headingId}
+	class="space-y-3 rounded-xl border border-slate-200 dark:border-slate-700/50 bg-white dark:bg-slate-800/50 p-4"
+>
 	<div>
 		<h3 id={headingId} class="text-sm font-semibold text-slate-900 dark:text-slate-100">{scope === 'project' ? 'Project commands' : 'Toolchain checks'}</h3>
 		<p class="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
@@ -87,7 +90,7 @@
 		</div>
 	{:else if active}
 		<div class="flex flex-wrap items-center gap-2">
-			<span class="mr-auto min-w-0 truncate font-mono text-[11px] text-slate-500 dark:text-slate-400" title={flutterRunState.command}>{flutterRunState.command}</span>
+			<span class="mr-auto min-w-0 truncate font-mono text-xs text-slate-500 dark:text-slate-400" title={flutterRunState.command}>{flutterRunState.command}</span>
 			{#if action === 'licenses' && status === 'running'}
 				<Button size="sm" onclick={() => void sendFlutterInput('license-accept')} disabled={flutterRunState.sending}>Accept current license</Button>
 				<Button size="sm" variant="outline" onclick={() => void sendFlutterInput('license-reject')} disabled={flutterRunState.sending}>Reject</Button>
@@ -114,7 +117,7 @@
 	{/if}
 	{#if inScope && mobileDevState.flutterRunSessionId && flutterRunState.output.length > 0}
 		<div class="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800">
-			<pre class="max-h-48 overflow-auto whitespace-pre-wrap break-words bg-slate-950 px-3 py-2 text-[11px] leading-5 text-slate-200" aria-live="polite">{@html output}</pre>
+			<pre class="max-h-48 overflow-auto whitespace-pre-wrap break-words bg-slate-950 px-3 py-2 text-xs leading-5 text-slate-200" aria-live="polite">{@html output}</pre>
 		</div>
 	{/if}
 </section>

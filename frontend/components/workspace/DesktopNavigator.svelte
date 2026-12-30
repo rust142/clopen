@@ -39,6 +39,8 @@
 	import DeploymentsModal from '$frontend/components/deployments/DeploymentsModal.svelte';
 	import NetworkModal from '$frontend/components/network/NetworkModal.svelte';
 	import MobileDevModal from '$frontend/components/mobile-dev/MobileDevModal.svelte';
+	import FlutterRunDock from '$frontend/components/mobile-dev/FlutterRunDock.svelte';
+	import FlutterRunOutputWindow from '$frontend/components/mobile-dev/FlutterRunOutputWindow.svelte';
 	import NavigatorButton from './NavigatorButton.svelte';
 	import ProjectInfoModal from '$frontend/components/workspace/ProjectInfoModal.svelte';
 	import { openProjectMenu } from '$frontend/services/project/project-menu';
@@ -1051,6 +1053,8 @@
 />
 <NetworkModal bind:isOpen={quickPanelsState.networkOpen} onClose={closeNetworkDialog} />
 <MobileDevModal bind:isOpen={quickPanelsState.mobileDevOpen} onClose={closeMobileDevDialog} />
+<FlutterRunDock />
+<FlutterRunOutputWindow />
 
 <ProjectInfoModal
 	bind:isOpen={showProjectInfo}
