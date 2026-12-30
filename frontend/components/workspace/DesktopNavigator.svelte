@@ -37,6 +37,8 @@
 	import MemoryModal from '$frontend/components/memory/MemoryModal.svelte';
 	import NotesModal from '$frontend/components/notes/NotesModal.svelte';
 	import DeploymentsModal from '$frontend/components/deployments/DeploymentsModal.svelte';
+	import NetworkModal from '$frontend/components/network/NetworkModal.svelte';
+	import MobileDevModal from '$frontend/components/mobile-dev/MobileDevModal.svelte';
 	import NavigatorButton from './NavigatorButton.svelte';
 	import ProjectInfoModal from '$frontend/components/workspace/ProjectInfoModal.svelte';
 	import { openProjectMenu } from '$frontend/services/project/project-menu';
@@ -100,7 +102,9 @@
 		openNotesDialog,
 		closeNotesDialog,
 		openDeploymentsDialog,
-		closeDeploymentsDialog
+		closeDeploymentsDialog,
+		closeNetworkDialog,
+		closeMobileDevDialog
 	} from '$frontend/stores/ui/quick-panels.svelte';
 
 	// State
@@ -1045,6 +1049,8 @@
 	bind:isOpen={quickPanelsState.deploymentsOpen}
 	onClose={closeDeploymentsDialog}
 />
+<NetworkModal bind:isOpen={quickPanelsState.networkOpen} onClose={closeNetworkDialog} />
+<MobileDevModal bind:isOpen={quickPanelsState.mobileDevOpen} onClose={closeMobileDevDialog} />
 
 <ProjectInfoModal
 	bind:isOpen={showProjectInfo}
