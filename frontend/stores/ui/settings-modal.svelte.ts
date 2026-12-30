@@ -3,8 +3,8 @@
  * Controls the visibility and active section of the settings modal.
  *
  * Settings is how Clopen behaves. What the user builds and reuses (skills,
- * subagents, instructions, integrations, profiles) lives in the Library, see
- * `library-modal.svelte.ts`.
+ * subagents, instructions, integrations, permissions, profiles) lives in the
+ * Library, see `library-modal.svelte.ts`.
  */
 
 import type { IconName } from '$shared/types/ui/icons';
@@ -16,7 +16,6 @@ export type SettingsSection =
 	| 'engines'
 	| 'usage'
 	| 'memory'
-	| 'permissions'
 	| 'git'
 	| 'chat-apps'
 	| 'tunnel'
@@ -49,6 +48,8 @@ export type GitTab = 'services' | 'identities' | 'ssh-keys' | 'messages';
 interface SettingsModalState {
 	isOpen: boolean;
 	activeSection: SettingsSection;
+	/** A phone shows the menu first; a link to a section goes straight there. */
+	menuOpen: boolean;
 	/** The part of Engines that is shown. */
 	enginesTab: EnginesTab;
 	/** The part of Git that is shown. */
@@ -114,14 +115,6 @@ export const settingsSections: SettingsSectionMeta[] = [
 		description: 'What gets remembered',
 		group: 'ai',
 		keywords: ['remember', 'recall', 'knowledge', 'graph', 'forget', 'privacy', 'learned']
-	},
-	{
-		id: 'permissions',
-		label: 'Permissions',
-		icon: 'lucide:shield-check',
-		description: 'Per-agent tool allow/deny',
-		group: 'ai',
-		keywords: ['allow', 'deny', 'tools', 'approve', 'block', 'allowlist', 'security', 'sandbox']
 	},
 	{
 		id: 'git',
@@ -241,6 +234,7 @@ export const settingsSections: SettingsSectionMeta[] = [
 export const settingsModalState = $state<SettingsModalState>({
 	isOpen: false,
 	activeSection: 'models',
+	menuOpen: true,
 	enginesTab: 'accounts',
 	gitTab: 'services',
 	modelsFocus: null,
@@ -250,9 +244,10 @@ export const settingsModalState = $state<SettingsModalState>({
 });
 
 // Helper functions
-export function openSettingsModal(section: SettingsSection = 'models') {
+export function openSettingsModal(section?: SettingsSection) {
 	settingsModalState.isOpen = true;
-	settingsModalState.activeSection = section;
+	settingsModalState.activeSection = section ?? 'models';
+	settingsModalState.menuOpen = section === undefined;
 }
 
 export function closeSettingsModal() {

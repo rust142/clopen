@@ -1,5 +1,6 @@
 /**
- * Library Modal Store: what the user builds and reuses with any engine.
+ * Library Modal Store: what the user builds and reuses with any engine, and what
+ * each engine may do with it.
  *
  * Kept apart from Settings: Settings is how Clopen behaves, the Library is what
  * the engines work with. One list mixing both had grown to 27 entries.
@@ -8,7 +9,7 @@
 import type { IconName } from '$shared/types/ui/icons';
 import { closeSettingsModal } from './settings-modal.svelte';
 
-export type LibrarySection = 'skills' | 'subagents' | 'instructions' | 'integrations' | 'profiles';
+export type LibrarySection = 'skills' | 'subagents' | 'instructions' | 'integrations' | 'permissions' | 'profiles';
 
 export interface LibrarySectionMeta {
 	id: LibrarySection;
@@ -55,6 +56,13 @@ export const librarySections: LibrarySectionMeta[] = [
 		keywords: ['mcp', 'server', 'connector', 'connect', 'tools', 'oauth', 'github', 'slack', 'notion', 'linear', 'jira', 'api']
 	},
 	{
+		id: 'permissions',
+		label: 'Permissions',
+		icon: 'lucide:shield-check',
+		description: 'Per-agent tool allow/deny',
+		keywords: ['allow', 'deny', 'tools', 'approve', 'block', 'allowlist', 'security', 'sandbox']
+	},
+	{
 		id: 'profiles',
 		label: 'Profiles',
 		icon: 'lucide:layers',
@@ -66,6 +74,8 @@ export const librarySections: LibrarySectionMeta[] = [
 interface LibraryModalState {
 	isOpen: boolean;
 	activeSection: LibrarySection;
+	/** A phone shows the menu first; a link to a section goes straight there. */
+	menuOpen: boolean;
 	/**
 	 * Provider whose Connect dialog should open as soon as Integrations is shown.
 	 *
@@ -79,6 +89,7 @@ interface LibraryModalState {
 export const libraryModalState = $state<LibraryModalState>({
 	isOpen: false,
 	activeSection: 'skills',
+	menuOpen: true,
 	integrationFocusProvider: null
 });
 
@@ -87,10 +98,11 @@ export const libraryModalState = $state<LibraryModalState>({
  * on top of it: a link there ("which model writes this?") must not close an
  * editor with unsaved text. So the Library is never hidden behind Settings.
  */
-export function openLibrary(section: LibrarySection = libraryModalState.activeSection) {
+export function openLibrary(section?: LibrarySection) {
 	closeSettingsModal();
 	libraryModalState.isOpen = true;
-	libraryModalState.activeSection = section;
+	libraryModalState.activeSection = section ?? libraryModalState.activeSection;
+	libraryModalState.menuOpen = section === undefined;
 }
 
 export function closeLibrary() {

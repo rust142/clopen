@@ -9,7 +9,7 @@
 		reloadSessionsForProject
 	} from '$frontend/stores/core/sessions.svelte';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
-	import { addNotification } from '$frontend/stores/ui/notification.svelte';
+	import { addNotification, showError, showSuccess } from '$frontend/stores/ui/notification.svelte';
 	import ws from '$frontend/utils/ws';
 	import type { ChatSession } from '$shared/types/database/schema';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
@@ -20,6 +20,8 @@
 	import { presenceState, isSessionWaitingInput } from '$frontend/stores/core/presence.svelte';
 	import { isSessionUnread, markAllSessionsRead } from '$frontend/stores/core/app.svelte';
 	import { chatTitle } from '$frontend/utils/chat-title';
+	import ProjectAvatar from '$frontend/components/workspace/ProjectAvatar.svelte';
+	import { openProjectsSheet } from '$frontend/stores/ui/quick-panels.svelte';
 	import { viewport } from '$frontend/stores/ui/viewport.svelte';
 	import { debug } from '$shared/utils/logger';
 	import { modelStore } from '$frontend/stores/features/models.svelte';
@@ -267,12 +269,7 @@
 			applySessionLabel(updated.id, { title: updated.title, pinnedAt: updated.pinned_at ?? null });
 		} catch (error) {
 			debug.error('session', 'Failed to pin session:', error);
-			addNotification({
-				type: 'error',
-				title: 'Error',
-				message: pinned ? 'Failed to pin chat' : 'Failed to unpin chat',
-				duration: 5000
-			});
+			showError(pinned ? 'Could not pin the chat' : 'Could not unpin the chat');
 		}
 	}
 
@@ -310,7 +307,7 @@
 		} catch (error) {
 			// The dialog stays open, so the typed name is not lost.
 			debug.error('session', 'Failed to rename session:', error);
-			addNotification({ type: 'error', title: 'Error', message: 'Failed to rename chat', duration: 5000 });
+			showError('Could not rename the chat');
 		} finally {
 			renaming = false;
 		}
@@ -340,12 +337,7 @@
 			onClose();
 		} catch (error) {
 			debug.error('session', 'Error resuming session:', error);
-			addNotification({
-				type: 'error',
-				title: 'Resume Failed',
-				message: 'Failed to resume chat',
-				duration: 5000
-			});
+			showError('Could not open the chat');
 		}
 	}
 
@@ -366,23 +358,13 @@
 			await ws.http('sessions:delete', { id: deleteId });
 			removeSession(deleteId);
 
-			addNotification({
-				type: 'success',
-				title: 'Chat Deleted',
-				message: 'Chat and related data have been deleted',
-				duration: 3000
-			});
+			showSuccess('Chat deleted');
 
 			showDeleteDialog = false;
 			sessionToDelete = null;
 		} catch (error) {
 			debug.error('session', 'Failed to delete session:', error);
-			addNotification({
-				type: 'error',
-				title: 'Error',
-				message: 'Failed to delete chat',
-				duration: 5000
-			});
+			showError('Could not delete the chat');
 		}
 	}
 
@@ -410,22 +392,12 @@
 
 			for (const id of result.deletedIds) removeSession(id);
 
-			addNotification({
-				type: 'success',
-				title: 'Chats Deleted',
-				message: `${result.deletedCount} chats and related data have been deleted`,
-				duration: 3000
-			});
+			showSuccess(`${result.deletedCount} chats deleted`);
 
 			showDeleteAllDialog = false;
 		} catch (error) {
 			debug.error('session', 'Failed to delete all sessions:', error);
-			addNotification({
-				type: 'error',
-				title: 'Error',
-				message: 'Failed to delete all chats',
-				duration: 5000
-			});
+			showError('Could not delete the chats');
 		} finally {
 			deletingAll = false;
 		}
@@ -444,6 +416,11 @@
 			? [{ id: 'delete-all', label: 'Delete all chats…', icon: 'lucide:trash-2' as const, danger: true, run: openDeleteAllDialog }]
 			: [])
 	]);
+
+	function changeProject() {
+		closeModal();
+		openProjectsSheet();
+	}
 
 	function closeModal() {
 		searchQuery = '';
@@ -518,6 +495,23 @@
 	{/snippet}
 
 	{#snippet children()}
+		<!-- Whose chats these are. On a compact screen the way to another project is a small button in the bar, easily missed. -->
+		{#if viewport.isCompact && projectState.currentProject}
+			<button
+				type="button"
+				class="touch-row flex items-center gap-3 w-full px-2 py-1.5 mb-3 bg-slate-500/8 dark:bg-slate-400/10 border-none rounded-xl text-left cursor-pointer transition-colors active:bg-violet-500/20"
+				onclick={changeProject}
+				aria-label="Change project, now {projectState.currentProject.name}"
+			>
+				<ProjectAvatar project={projectState.currentProject} class="w-8 h-8 rounded-lg text-sm" />
+				<span class="flex-1 min-w-0 truncate text-sm font-medium text-slate-900 dark:text-slate-100">{projectState.currentProject.name}</span>
+				<span class="flex items-center gap-1 shrink-0 text-sm font-medium text-violet-600 dark:text-violet-400">
+					Change
+					<Icon name="lucide:chevron-right" class="w-4 h-4" />
+				</span>
+			</button>
+		{/if}
+
 		<!-- Search Box -->
 		{#if sessions.length > 0}
 			<div class="mb-4">

@@ -28,11 +28,11 @@
 	import { copyText } from '$frontend/utils/clipboard';
 	import { addContextToChat, captureToChat, clientContext } from '$frontend/services/chat/mentions';
 	import { openPanel } from '$frontend/stores/ui/workspace.svelte';
-import { showInfo } from '$frontend/stores/ui/notification.svelte';
+	import { showCopied } from '$frontend/stores/ui/notification.svelte';
 	import { hostItemsStore, type DetailTab } from '$frontend/stores/features/git-hosting-items.svelte';
 	import { gitHostingStore } from '$frontend/stores/features/git-hosting.svelte';
 	import type { IconName } from '$shared/types/ui/icons';
-import type { HostComment, HostItemEvent } from '$shared/types/git-hosting';
+	import type { HostComment, HostItemEvent } from '$shared/types/git-hosting';
 
 	const detail = $derived(hostItemsStore.detail);
 	const isLoading = $derived(hostItemsStore.isLoadingDetail);
@@ -202,7 +202,7 @@ import type { HostComment, HostItemEvent } from '$shared/types/git-hosting';
 		menuOpen = false;
 		if (!detail) return;
 		const ok = await copyText(detail.url);
-		showInfo(ok ? 'Copied' : 'Could not copy', ok ? detail.url : 'The clipboard refused the request.');
+		showCopied('Link', ok);
 	}
 
 	function mentionInChat() {

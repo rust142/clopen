@@ -404,7 +404,7 @@ export function getCommandActions(): CommandAction[] {
 		run: () => updateSettings({ diffChangesOnly: !changesOnly })
 	});
 
-	// ── Tools (mirrors the More Tools menu) ─────────────────────────────────
+	// ── Tools (mirrors the Tools menu) ─────────────────────────────────
 	actions.push({
 		id: 'remote-access',
 		label: 'Remote Access',
@@ -570,7 +570,7 @@ export function getCommandActions(): CommandAction[] {
 	actions.push({
 		id: 'open-library',
 		label: 'Open Library',
-		description: 'Skills, subagents, instructions, integrations, and profiles',
+		description: 'Skills, subagents, instructions, integrations, permissions, and profiles',
 		icon: 'lucide:library',
 		keywords: ['library', 'artifacts', 'skills', 'mcp', 'integrations', 'extensions'],
 		run: () => openLibrary()

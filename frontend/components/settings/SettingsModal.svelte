@@ -15,7 +15,6 @@
 	import EnginesSettings from './engines/EnginesSettings.svelte';
 	import UsageSettings from './usage/UsageSettings.svelte';
 	import MemorySettings from './memory/MemorySettings.svelte';
-	import PermissionsSettings from './permissions/PermissionsSettings.svelte';
 	import GitSettings from './git/GitSettings.svelte';
 	import ChatAppsSettings from './chat-apps/ChatAppsSettings.svelte';
 	import TunnelSettings from './tunnel/TunnelSettings.svelte';
@@ -30,11 +29,8 @@
 	import MobileDevSettings from './stack/mobile-dev/MobileDevSettings.svelte';
 	import SystemSettings from './system/SystemSettings.svelte';
 	import SupportSettings from './support/SupportSettings.svelte';
-	import ScopedSection from './project/ScopedSection.svelte';
-	import ProjectPermissionsPanel from './project/ProjectPermissionsPanel.svelte';
 
-	/** Every section but Permissions, which also has a part for the open project. */
-	const PAGES: Record<Exclude<SettingsSection, 'permissions'>, Component> = {
+	const PAGES: Record<SettingsSection, Component> = {
 		models: ModelsSettings,
 		engines: EnginesSettings,
 		usage: UsageSettings,
@@ -73,20 +69,15 @@
 	isOpen={settingsModalState.isOpen}
 	onClose={closeSettingsModal}
 	title="Settings"
+	icon="lucide:settings"
+	bind:menuOpen={settingsModalState.menuOpen}
 	{groups}
 	active={settingsModalState.activeSection}
 	onSelect={setActiveSection}
 	elsewhere={{ label: 'In the Library', sections: librarySections, onSelect: openLibrary }}
 >
 	{#snippet children(section)}
-		{#if section === 'permissions'}
-			<ScopedSection title="Permissions" description="Allow or deny tools per agent.">
-				{#snippet global()}<PermissionsSettings showHeader={false} />{/snippet}
-				{#snippet project(projectId)}<ProjectPermissionsPanel {projectId} />{/snippet}
-			</ScopedSection>
-		{:else}
-			{@const Page = PAGES[section]}
-			<Page />
-		{/if}
+		{@const Page = PAGES[section]}
+		<Page />
 	{/snippet}
 </SectionModal>

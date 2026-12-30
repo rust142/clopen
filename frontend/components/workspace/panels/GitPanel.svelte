@@ -3,6 +3,8 @@
 	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import { onMount, untrack } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
+	import { folderOf } from '$frontend/components/common/editor/header-layout';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
 	import MenuSurface from '$frontend/components/common/overlay/MenuSurface.svelte';
@@ -12,7 +14,7 @@
 	import { copyText } from '$frontend/utils/clipboard';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
 	import { currentScopeKey } from '$frontend/stores/features/worktrees.svelte';
-	import { showError as notifyError, showInfo, showWarning } from '$frontend/stores/ui/notification.svelte';
+	import { showCopied, showError as notifyError, showInfo, showSuccess, showWarning } from '$frontend/stores/ui/notification.svelte';
 	import { debug } from '$shared/utils/logger';
 	import { scale } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
@@ -135,7 +137,7 @@
 	 */
 	function blockedWhileBusy(action: string): boolean {
 		if (!repoBusy) return false;
-		showError(`Cannot ${action}`, repoBusyReason);
+		showError(`Could not ${action}`, repoBusyReason);
 		return true;
 	}
 
@@ -164,13 +166,13 @@
 	 * repeating that verbatim, work out whether it is stale and offer to remove
 	 * it when, and only when, that is safe.
 	 */
-	function showError(title: string, message: string) {
-		const lockPath = message.match(/Unable to create '([^']+\.lock)'/)?.[1];
+	function showError(title: string, message?: string) {
+		const lockPath = message?.match(/Unable to create '([^']+\.lock)'/)?.[1];
 		if (!lockPath || !projectId) {
 			notifyError(title, message);
 			return;
 		}
-		void explainLock(title, message, lockPath);
+		void explainLock(title, message ?? '', lockPath);
 	}
 
 	async function explainLock(title: string, message: string, lockPath: string) {
@@ -205,9 +207,9 @@
 			onConfirm: async () => {
 				try {
 					await ws.http('git:remove-stale-lock', { projectId: pid, lockPath });
-					showInfo('Lock Removed', 'The repository is unlocked — run the action again.');
+					showSuccess('Lock removed', 'The repository is unlocked — run the action again.');
 				} catch (err) {
-					notifyError('Could Not Remove Lock', err instanceof Error ? err.message : 'Unknown error');
+					notifyError('Could not remove the lock', err instanceof Error ? err.message : undefined);
 				}
 			}
 		});
@@ -262,14 +264,14 @@
 	// address), where `navigator.clipboard` does not exist and a copy would
 	// silently do nothing.
 	async function copyBranchName(name: string) {
-		if (await copyText(name)) showInfo('Copied', `Branch name "${name}" copied to clipboard`);
-		else showError('Copy Failed', 'Could not copy to clipboard');
+		if (await copyText(name)) showCopied('Branch name');
+		else showCopied('Branch name', false);
 	}
 
 	async function copyCommitHash(hash: string, e?: MouseEvent) {
 		e?.stopPropagation();
-		if (await copyText(hash)) showInfo('Copied', `Commit ${hash.slice(0, 7)} copied to clipboard`);
-		else showError('Copy Failed', 'Could not copy to clipboard');
+		if (await copyText(hash)) showCopied('Commit hash');
+		else showCopied('Commit hash', false);
 	}
 
 	/** Split a path into its file name and directory, like the History detail list. */
@@ -297,10 +299,10 @@
 					try {
 						await ws.http('git:delete-remote-branch', { projectId, remote, branch, repoPath });
 						await loadBranches();
-						showInfo('Remote Branch Deleted', `Deleted ${remote}/${branch}.`);
+						showSuccess('Remote branch deleted', `Deleted ${remote}/${branch}.`);
 					} catch (err) {
 						debug.error('git', 'Failed to delete remote branch:', err);
-						showError('Delete Failed', err instanceof Error ? err.message : 'Unknown error');
+						showError('Could not delete the branch', err instanceof Error ? err.message : undefined);
 					}
 				}, repoPath, `${remote}/${branch}`);
 			}
@@ -950,13 +952,13 @@
 		await runGitOp(watchScope, 'isBranching', async () => {
 		try {
 			await ws.http('git:create-branch', { projectId, name, repoPath: nested.path });
-			showInfo('Branch Created', `Created "${name}" in ${nested.relPath}.`);
+			showSuccess('Branch created', `Created "${name}" in ${nested.relPath}.`);
 			nestedNewBranchNames = { ...nestedNewBranchNames, [nested.relPath]: '' };
 			nestedShowCreateForm = { ...nestedShowCreateForm, [nested.relPath]: false };
 			await loadBranches();
 		} catch (err) {
 			debug.error('git', 'Failed to create nested branch:', err);
-			showError('Create Branch Failed', err instanceof Error ? err.message : 'Unknown error');
+			showError('Could not create the branch', err instanceof Error ? err.message : undefined);
 		}
 		}, nested.path);
 	}
@@ -964,11 +966,11 @@
 		await runGitOp(watchScope, 'isBranching', async () => {
 		try {
 			await ws.http('git:switch-branch', { projectId, name, repoPath: nested.path });
-			showInfo('Switched Branch', `Switched to "${name}" in ${nested.relPath}.`);
+			showSuccess('Branch switched', `Switched to "${name}" in ${nested.relPath}.`);
 			await loadBranches();
 		} catch (err) {
 			debug.error('git', 'Failed to switch nested branch:', err);
-			showError('Switch Branch Failed', err instanceof Error ? err.message : 'Unknown error');
+			showError('Could not switch branch', err instanceof Error ? err.message : undefined);
 		}
 		}, nested.path);
 	}
@@ -997,7 +999,7 @@
 										await ws.http('git:delete-branch', { projectId, name, force: true, repoPath: nested.path });
 										await loadBranches();
 									} catch (forceErr) {
-										showError('Force Delete Failed', forceErr instanceof Error ? forceErr.message : 'Unknown error');
+										showError('Could not delete the branch', forceErr instanceof Error ? forceErr.message : undefined);
 									}
 								}, nested.path);
 							}
@@ -1023,7 +1025,7 @@
 		try {
 			const nested = branchInfo?.nested?.find(n => n.relPath === relPath);
 			await ws.http('git:add-remote', { projectId, name, url, repoPath: nested?.path });
-			showInfo('Remote added', `${name} → ${url}`);
+			showSuccess('Remote added', `${name} → ${url}`);
 			nestedNewRemoteNames = { ...nestedNewRemoteNames, [relPath]: '' };
 			nestedNewRemoteUrls = { ...nestedNewRemoteUrls, [relPath]: '' };
 			nestedShowAddRemoteForm = { ...nestedShowAddRemoteForm, [relPath]: false };
@@ -1031,7 +1033,7 @@
 			if (nested) await loadNestedRemotes(nested);
 		} catch (err) {
 			debug.error('git', 'Failed to add remote:', err);
-			showInfo('Add remote failed', (err as Error).message);
+			showError('Could not add the remote', (err as Error).message);
 		} finally {
 			nestedAddingRemote = { ...nestedAddingRemote, [relPath]: false };
 		}
@@ -1050,14 +1052,14 @@
 		try {
 			const nested = branchInfo?.nested?.find(n => n.relPath === relPath);
 			await ws.http('git:edit-remote', { projectId, oldName, newName, newUrl, repoPath: nested?.path });
-			showInfo('Remote updated', `${oldName} → ${newName}`);
+			showSuccess('Remote updated', `${oldName} → ${newName}`);
 			nestedEditingRemote = { ...nestedEditingRemote, [relPath]: null };
 			nestedEditRemoteNames = { ...nestedEditRemoteNames, [relPath]: '' };
 			nestedEditRemoteUrls = { ...nestedEditRemoteUrls, [relPath]: '' };
 			await Promise.all([loadBranches(), nested ? loadNestedRemotes(nested) : Promise.resolve()]);
 		} catch (err) {
 			debug.error('git', 'Failed to update remote:', err);
-			showInfo('Update failed', (err as Error).message);
+			showError('Could not update the remote', (err as Error).message);
 		} finally {
 			nestedSavingRemote = { ...nestedSavingRemote, [relPath]: false };
 		}
@@ -1090,11 +1092,11 @@
 		await runGitOp(watchScope, 'isFetching', async () => {
 		try {
 			const result = await ws.http('git:fetch', { projectId, remote, repoPath: nestedPath });
-			showInfo('Fetched', result.message.trim() || `${remote} is up to date.`);
+			showSuccess('Fetched', result.message.trim() || `${remote} is up to date.`);
 			await loadBranches();
 		} catch (err) {
 			debug.error('git', 'Failed to fetch remote:', err);
-			showError('Fetch Failed', err instanceof Error ? err.message : 'Unknown error');
+			showError('Could not fetch', err instanceof Error ? err.message : undefined);
 		}
 		}, nestedPath, remote);
 	}
@@ -1587,7 +1589,7 @@
 			await loadAll();
 		} catch (err) {
 			debug.error('git', 'Git init failed:', err);
-			showError('Git Init Failed', err instanceof Error ? err.message : 'Unknown error');
+			showError('Could not start a repository', err instanceof Error ? err.message : undefined);
 		} finally {
 			isInitializing = false;
 		}
@@ -2043,11 +2045,11 @@
 				});
 				showUpstreamModal = false;
 				await Promise.all([loadBranches(), loadPushTarget()]);
-				showInfo('Upstream Updated', `${branch} now tracks ${upstreamRemote}/${upstreamBranch}.`);
+				showSuccess('Upstream updated', `${branch} now tracks ${upstreamRemote}/${upstreamBranch}.`);
 			} catch (err) {
 				showError(
-					'Could Not Set Upstream',
-					err instanceof Error ? err.message : 'git rejected the upstream.'
+					'Could not set the upstream',
+					err instanceof Error ? err.message : undefined
 				);
 			}
 		});
@@ -2067,11 +2069,11 @@
 						await ws.http('git:unset-upstream', { projectId, branch });
 						showUpstreamModal = false;
 						await Promise.all([loadBranches(), loadPushTarget()]);
-						showInfo('Upstream Cleared', `${branch} no longer tracks a remote branch.`);
+						showSuccess('Upstream cleared', `${branch} no longer tracks a remote branch.`);
 					} catch (err) {
 						showError(
-							'Could Not Clear Upstream',
-							err instanceof Error ? err.message : 'git rejected the change.'
+							'Could not clear the upstream',
+							err instanceof Error ? err.message : undefined
 						);
 					}
 				});
@@ -2108,7 +2110,7 @@
 					// git's failure here is usually an instruction ("nothing to commit,
 					// use --skip"), so it belongs in front of the user verbatim.
 					showError(
-						action === 'continue' ? 'Could Not Continue' : 'Could Not Skip',
+						action === 'continue' ? 'Could not continue' : 'Could not skip',
 						result.message || 'git refused the operation.'
 					);
 				}
@@ -2120,8 +2122,8 @@
 		} catch (err) {
 			debug.error('git', `Operation ${action} failed:`, err);
 			showError(
-				`Could Not ${action === 'continue' ? 'Continue' : action === 'skip' ? 'Skip' : 'Abort'}`,
-				err instanceof Error ? err.message : 'The git operation failed.'
+				`Could not ${action}`,
+				err instanceof Error ? err.message : undefined
 			);
 		}
 		}, repoPath);
@@ -2153,7 +2155,7 @@
 			});
 		} catch (err) {
 			debug.error('git', 'Failed to load reflog:', err);
-			showError('Reflog Failed', err instanceof Error ? err.message : 'Could not read the reflog.');
+			showError('Could not read the reflog', err instanceof Error ? err.message : undefined);
 		} finally {
 			isReflogLoading = false;
 		}
@@ -2172,7 +2174,7 @@
 	async function applyLatestStash(repoPath?: string) {
 		const entry = stashEntries.find((item) => (item.repoPath ?? undefined) === repoPath);
 		if (!entry) {
-			showError('No Stash', 'There is nothing in the stash to apply.');
+			showError('No stash', 'There is nothing in the stash to apply.');
 			return;
 		}
 		await handleStashRestore(entry, 'apply');
@@ -2191,11 +2193,11 @@
 				});
 				showReflog = false;
 				await loadAll();
-				showInfo('Branch Created', `${name} now points at ${hash.slice(0, 7)}.`);
+				showSuccess('Branch created', `${name} now points at ${hash.slice(0, 7)}.`);
 			} catch (err) {
 				showError(
-					'Create Branch Failed',
-					err instanceof Error ? err.message : 'Could not create the branch.'
+					'Could not create the branch',
+					err instanceof Error ? err.message : undefined
 				);
 			}
 		}, reflogRepoPath ?? undefined);
@@ -2224,7 +2226,7 @@
 			await migrateActiveTabAfterStatusChange(path);
 		} catch (err) {
 			debug.error('git', 'Failed to stage file:', err);
-			showError('Stage Failed', err instanceof Error ? err.message : 'Unknown error');
+			showError('Could not stage', err instanceof Error ? err.message : undefined);
 		} finally {
 			stagingFiles.delete(path);
 		}
@@ -2264,14 +2266,14 @@
 		savingRemote = true;
 		try {
 			await ws.http('git:edit-remote', { projectId, oldName, newName, newUrl });
-			showInfo('Remote updated', `${oldName} → ${newName}`);
+			showSuccess('Remote updated', `${oldName} → ${newName}`);
 			editingRemote = null;
 			editRemoteName = '';
 			editRemoteUrl = '';
 			await Promise.all([loadBranches(), loadRemotes()]);
 		} catch (err) {
 			debug.error('git', 'Failed to update remote:', err);
-			showInfo('Update failed', (err as Error).message);
+			showError('Could not update the remote', (err as Error).message);
 		} finally {
 			savingRemote = false;
 		}
@@ -2290,11 +2292,11 @@
 		await runGitOp(watchScope, 'isFetching', async () => {
 		try {
 			const result = await ws.http('git:fetch', { projectId, remote });
-			showInfo('Fetched', result.message.trim() || `${remote} is up to date.`);
+			showSuccess('Fetched', result.message.trim() || `${remote} is up to date.`);
 			await loadBranches();
 		} catch (err) {
 			debug.error('git', 'Failed to fetch remote:', err);
-			showError('Fetch Failed', err instanceof Error ? err.message : 'Unknown error');
+			showError('Could not fetch', err instanceof Error ? err.message : undefined);
 		}
 		}, undefined, remote);
 	}
@@ -2305,14 +2307,14 @@
 		addingRemote = true;
 		try {
 			await ws.http('git:add-remote', { projectId, name: newRemoteName.trim(), url: newRemoteUrl.trim() });
-			showInfo('Remote added', `${newRemoteName} → ${newRemoteUrl}`);
+			showSuccess('Remote added', `${newRemoteName} → ${newRemoteUrl}`);
 			newRemoteName = '';
 			newRemoteUrl = '';
 			showAddRemoteForm = false;
 			await Promise.all([loadBranches(), loadRemotes()]);
 		} catch (err) {
 			debug.error('git', 'Failed to add remote:', err);
-			showInfo('Add remote failed', (err as Error).message);
+			showError('Could not add the remote', (err as Error).message);
 		} finally {
 			addingRemote = false;
 		}
@@ -2324,14 +2326,14 @@
 		try {
 			const result = await ws.http('git:push', { projectId, branch, remote: remoteFor(repoPath), repoPath });
 			if (result.success) {
-				showInfo('Pushed', result.message.trim() || `Pushed ${branch}.`);
+				showSuccess('Pushed', result.message.trim() || `Pushed ${branch}.`);
 			} else {
-				showError('Push Failed', result.message);
+				showError('Could not push', result.message);
 			}
 			await Promise.all([loadBranches(), loadPushTarget()]);
 		} catch (err) {
 			debug.error('git', 'Failed to push branch:', err);
-			showError('Push Failed', err instanceof Error ? err.message : 'Unknown error');
+			showError('Could not push', err instanceof Error ? err.message : undefined);
 		}
 		}, repoPath, branch);
 	}
@@ -2344,16 +2346,16 @@
 				const result = await ws.http('git:update-branch', { projectId: pid, branch: name, remote: remoteFor(repoPath), repoPath });
 				await loadBranches();
 				if (result.behind > 0) {
-					showWarning('Branch Has Diverged', `${name} has ${result.ahead} commit(s) of its own and is ${result.behind} behind ${result.source}. Switch to it and pull to combine them.`);
+					showWarning('The branches have diverged', `${name} has ${result.ahead} commit(s) of its own and is ${result.behind} behind ${result.source}. Switch to it and pull to combine them.`);
 					return;
 				}
 				await refreshExpandedBranchCommits();
-				showInfo('Branch Updated', result.updated > 0
+				showSuccess('Branch updated', result.updated > 0
 					? `${name} moved forward ${result.updated} commit${result.updated > 1 ? 's' : ''} to match ${result.source}.`
 					: `${name} is already up to date with ${result.source}.`);
 			} catch (err) {
 				debug.error('git', 'Failed to update branch:', err);
-				showError('Update Failed', err instanceof Error ? err.message : 'Unknown error');
+				showError('Could not update the branch', err instanceof Error ? err.message : undefined);
 			}
 		}, repoPath, name);
 	}
@@ -2400,13 +2402,13 @@
 			if (result.success) {
 				await loadBranches();
 				await loadTags();
-				showInfo('Force Pushed', `Force-pushed ${branch} to ${remote}.`);
+				showSuccess('Force-pushed', `Force-pushed ${branch} to ${remote}.`);
 			} else {
-				showError('Force Push Failed', result.message);
+				showError('Could not force-push', result.message);
 			}
 		} catch (err) {
 			debug.error('git', 'Force push from branch list failed:', err);
-			showError('Force Push Failed', err instanceof Error ? err.message : 'Unknown error');
+			showError('Could not force-push', err instanceof Error ? err.message : undefined);
 		}
 		}, repoPath, branch);
 	}
@@ -2419,7 +2421,7 @@
 		try {
 			const { files: diffs } = await ws.http('git:diff-commit', { projectId, commitHash: commit.hash, repoPath });
 			if (!diffs || diffs.length === 0) {
-				showInfo('No Changes', 'This commit has no file changes.');
+				showInfo('No changes', 'This commit has no file changes.');
 				return;
 			}
 			const tabs: DiffTab[] = diffs.map(file => {
@@ -2443,7 +2445,7 @@
 			markGitUiDirty();
 		} catch (err) {
 			debug.error('git', 'Failed to load commit diffs:', err);
-			showError('Diff Failed', err instanceof Error ? err.message : 'Unknown error');
+			showError('Could not load the changes', err instanceof Error ? err.message : undefined);
 		}
 	}
 
@@ -2451,7 +2453,7 @@
 		await runGitOp(watchScope, 'isMoreBusy', async () => {
 		try {
 			const result = await ws.http('git:cherry-pick', { projectId, hashes: [hash], repoPath }) as { success: boolean; message: string };
-			showInfo(result.success ? 'Cherry-picked' : 'Cherry-pick failed', result.message);
+			showInfo(result.success ? 'Cherry-picked' : 'Could not cherry-pick', result.message);
 			if (result.success) {
 				await loadBranches();
 				await loadLog();
@@ -2472,7 +2474,7 @@
 		if (fresh.length === 0) return;
 		for (const folder of fresh) notedSkippedRepos.add(`${base}:${folder}`);
 		showWarning(
-			fresh.length === 1 ? 'One Folder Was Left Out' : `${fresh.length} Folders Were Left Out`,
+			fresh.length === 1 ? 'One folder was left out' : `${fresh.length} Folders Were Left Out`,
 			`${fresh.join(', ')}: ${fresh.length === 1 ? 'it has its' : 'each has its'} own git repository. Everything else was staged; stage ${fresh.length === 1 ? 'that one' : 'those'} from ${fresh.length === 1 ? 'its' : 'their'} own section below.`
 		);
 	}
@@ -2489,10 +2491,10 @@
 					try {
 						const { backupPath } = await ws.http('git:join-parent-repo', { projectId, repoPath: nested.path });
 						await loadAll();
-						showInfo('Folder Joined', `${nested.relPath} is now part of the project. Its old git data is in ${backupPath}`);
+						showSuccess('Folder joined', `${nested.relPath} is now part of the project. Its old git data is in ${backupPath}`);
 					} catch (err) {
 						debug.error('git', 'Joining the parent repo failed:', err);
-						showError('Could Not Join Folder', err instanceof Error ? err.message : 'Unknown error');
+						showError('Could not join the folder', err instanceof Error ? err.message : undefined);
 					}
 				}, nested.path);
 			}
@@ -2522,7 +2524,7 @@
 				}
 			} catch (err) {
 				debug.error('git', 'Failed to stage all:', err);
-				showError('Stage Failed', err instanceof Error ? err.message : 'Unknown error');
+				showError('Could not stage', err instanceof Error ? err.message : undefined);
 			}
 		}, repoPath);
 	}
@@ -2536,7 +2538,7 @@
 			await migrateActiveTabAfterStatusChange(path);
 		} catch (err) {
 			debug.error('git', 'Failed to unstage file:', err);
-			showError('Unstage Failed', err instanceof Error ? err.message : 'Unknown error');
+			showError('Could not unstage', err instanceof Error ? err.message : undefined);
 		} finally {
 			stagingFiles.delete(path);
 		}
@@ -2553,7 +2555,7 @@
 				}
 			} catch (err) {
 				debug.error('git', 'Failed to unstage all:', err);
-				showError('Unstage Failed', err instanceof Error ? err.message : 'Unknown error');
+				showError('Could not unstage', err instanceof Error ? err.message : undefined);
 			}
 		}, repoPath);
 	}
@@ -2573,7 +2575,7 @@
 						await migrateActiveTabAfterStatusChange(path);
 					} catch (err) {
 						debug.error('git', 'Failed to discard file:', err);
-						showError('Discard Failed', err instanceof Error ? err.message : 'Unknown error');
+						showError('Could not discard', err instanceof Error ? err.message : undefined);
 					}
 				});
 			}
@@ -2597,7 +2599,7 @@
 						}
 					} catch (err) {
 						debug.error('git', 'Failed to discard all:', err);
-						showError('Discard Failed', err instanceof Error ? err.message : 'Unknown error');
+						showError('Could not discard', err instanceof Error ? err.message : undefined);
 					}
 				}, repoPath);
 			}
@@ -2621,7 +2623,7 @@
 				await refreshLogIfVisible();
 			} catch (err) {
 				debug.error('git', 'Commit failed:', err);
-				showError('Commit Failed', err instanceof Error ? err.message : 'Unknown error');
+				showError('Could not commit', err instanceof Error ? err.message : undefined);
 			}
 		}, repoPath);
 		return committed;
@@ -3069,7 +3071,7 @@
 				await refreshLogIfVisible();
 			} catch (err) {
 				debug.error('git', 'Failed to switch branch:', err);
-				showError('Switch Branch Failed', err instanceof Error ? err.message : 'Unknown error');
+				showError('Could not switch branch', err instanceof Error ? err.message : undefined);
 			}
 		});
 	}
@@ -3094,10 +3096,10 @@
 						activeTabId = null;
 						await loadAll();
 						await refreshAllLogs();
-						showInfo('Commit Checked Out', `Checked out ${shortHash}. HEAD is now detached.`);
+						showSuccess('Commit checked out', `Checked out ${shortHash}. HEAD is now detached.`);
 					} catch (err) {
 						debug.error('git', 'Failed to checkout commit:', err);
-						showError('Checkout Failed', err instanceof Error ? err.message : 'Unknown error');
+						showError('Could not check out', err instanceof Error ? err.message : undefined);
 					}
 				}, repoPath);
 			}
@@ -3153,11 +3155,11 @@
 			await runGitOp(watchScope, 'isBranching', async () => {
 				try {
 					await ws.http('git:create-branch', { projectId, name: localName, startPoint: remoteBranch, repoPath });
-					showInfo('Branch Created', `Checked out "${localName}" from ${remoteBranch}.`);
+					showSuccess('Branch created', `Checked out "${localName}" from ${remoteBranch}.`);
 					await loadBranches();
 				} catch (err) {
 					debug.error('git', 'Failed to checkout remote branch:', err);
-					showError('Checkout Failed', err instanceof Error ? err.message : 'Unknown error');
+					showError('Could not check out', err instanceof Error ? err.message : undefined);
 				}
 			}, repoPath);
 		} else {
@@ -3315,12 +3317,12 @@
 		await runGitOp(watchScope, 'isBranching', async () => {
 			try {
 				await ws.http('git:create-branch', { projectId, name, repoPath });
-				showInfo('Branch Created', `Switched to "${name}".`);
+				showSuccess('Branch created', `Switched to "${name}".`);
 				await loadAll();
 				created = true;
 			} catch (err) {
 				debug.error('git', 'Failed to create branch:', err);
-				showError('Create Branch Failed', err instanceof Error ? err.message : 'Unknown error');
+				showError('Could not create the branch', err instanceof Error ? err.message : undefined);
 			}
 		}, repoPath);
 		return created;
@@ -3356,14 +3358,14 @@
 						const remote = getDefaultRemote(repoPath);
 						await ws.http('git:push', { projectId, branch: newName, remote, repoPath });
 						await ws.http('git:delete-remote-branch', { projectId, remote, branch: oldName, repoPath });
-						showInfo('Branch Renamed', `"${oldName}" → "${newName}". Remote updated.`);
+						showSuccess('Branch renamed', `"${oldName}" → "${newName}". Remote updated.`);
 					} else {
-						showInfo('Branch Renamed', `"${oldName}" → "${newName}".`);
+						showSuccess('Branch renamed', `"${oldName}" → "${newName}".`);
 					}
 					await loadAll();
 				} catch (err) {
 					debug.error('git', 'Failed to rename branch:', err);
-					showError('Rename Branch Failed', err instanceof Error ? err.message : 'Unknown error');
+					showError('Could not rename the branch', err instanceof Error ? err.message : undefined);
 				}
 				}, repoPath);
 			}
@@ -3396,7 +3398,7 @@
 										await ws.http('git:delete-branch', { projectId, name, force: true });
 										await Promise.all([loadBranches(), loadRemotes()]);
 									} catch (forceErr) {
-										showError('Force Delete Failed', forceErr instanceof Error ? forceErr.message : 'Unknown error');
+										showError('Could not delete the branch', forceErr instanceof Error ? forceErr.message : undefined);
 									}
 								});
 							}
@@ -3554,14 +3556,14 @@
 			if (!nested) return;
 			if (nested.info.operation || nested.info.detached) {
 				showError(
-					intent === 'rebase' ? 'Cannot Rebase' : 'Cannot Merge',
+					intent === 'rebase' ? 'Could not rebase' : 'Could not merge',
 					nested.info.operation ? `A ${nested.info.operation} is in progress.` : 'HEAD is detached.'
 				);
 				return;
 			}
 			const latestMergeableBranches = nested.info.local.filter(branch => !branch.isCurrent) ?? [];
 			if (latestMergeableBranches.length === 0) {
-				showError('No Other Branches', 'No other local branches are available.');
+				showError('No other branches', 'No other local branches are available.');
 				return;
 			}
 			mergeRepoPath = repoPath ?? null;
@@ -3573,7 +3575,7 @@
 			const latestBranchInfo = await loadBranches();
 			const latestMergeableBranches = latestBranchInfo?.local.filter(branch => !branch.isCurrent) ?? [];
 			if (latestMergeableBranches.length === 0) {
-				showError('No Other Branches', 'No other local branches are available.');
+				showError('No other branches', 'No other local branches are available.');
 				return;
 			}
 			mergeRepoPath = null;
@@ -3619,15 +3621,15 @@
 						await loadConflicts();
 						showConflictResolver = true;
 					} else {
-						showError('Merge Failed', result.message);
+						showError('Could not merge', result.message);
 					}
 				} else {
 					await loadAll();
 					const targetBranch = repoPath
 						? branchInfo?.nested?.find(n => n.path === repoPath)?.info.current ?? 'current branch'
 						: mergeTargetBranch;
-					showInfo(
-						'Merge Complete',
+					showSuccess(
+						'Merged',
 						mode === 'squash'
 							? `Squashed "${name}" into "${targetBranch}" — the changes are staged and still need a commit.`
 							: `Merged "${name}" into "${targetBranch}"${mode === 'no-ff' ? ' with --no-ff' : ''}.`
@@ -3635,7 +3637,7 @@
 				}
 			} catch (err) {
 				debug.error('git', 'Failed to merge branch:', err);
-				showError('Merge Failed', err instanceof Error ? err.message : 'Unknown error');
+				showError('Could not merge', err instanceof Error ? err.message : undefined);
 			}
 		}, activeRepoPath);
 	}
@@ -3690,13 +3692,13 @@
 					conflictInitialPath = conflictFiles[0]?.path ?? null;
 					showConflictResolver = true;
 				} else if (result.success) {
-					showInfo('Rebase Complete', `Rebased onto "${name}".`);
+					showSuccess('Rebased', `Rebased onto "${name}".`);
 				} else {
-					showError('Rebase Failed', result.message);
+					showError('Could not rebase', result.message);
 				}
 			} catch (err) {
 				debug.error('git', 'Failed to rebase:', err);
-				showError('Rebase Failed', err instanceof Error ? err.message : 'Unknown error');
+				showError('Could not rebase', err instanceof Error ? err.message : undefined);
 			}
 		}, activeRepoPath);
 	}
@@ -3720,10 +3722,10 @@
 			try {
 				await ws.http('git:return-to-branch', { projectId, ...(repoPath && { repoPath }) });
 				await loadAll();
-				showInfo('Branch Restored', 'Returned to the previous branch.');
+				showSuccess('Branch restored', 'Returned to the previous branch.');
 			} catch (err) {
 				showError(
-					'Could Not Return',
+					'Could not go back',
 					err instanceof Error ? err.message : 'No previous branch was recorded.'
 				);
 			}
@@ -3767,7 +3769,7 @@
 	function blockedFor(action: string, repoPath?: string): boolean {
 		const reason = repoBusyReasonFor(repoPath);
 		if (!reason) return false;
-		showError(`Cannot ${action}`, reason);
+		showError(`Could not ${action}`, reason);
 		return true;
 	}
 
@@ -3803,15 +3805,15 @@
 				if (newAhead > 0) parts.push(`${newAhead} ahead`);
 				if (newBehind > 0) parts.push(`${newBehind} behind`);
 				if (parts.length > 0) {
-					showInfo('Fetch Complete', `Your branch is ${parts.join(', ')} ${useRemote}.`);
+					showSuccess('Fetched', `Your branch is ${parts.join(', ')} ${useRemote}.`);
 				} else if (prevBehind > 0 || prevAhead > 0) {
-					showInfo('Fetch Complete', `In sync with ${useRemote}.`);
+					showSuccess('Fetched', `In sync with ${useRemote}.`);
 				} else {
-					showInfo('Fetch Complete', `Already up to date with ${useRemote}.`);
+					showSuccess('Fetched', `Already up to date with ${useRemote}.`);
 				}
 			} catch (err) {
 				debug.error('git', 'Fetch failed:', err);
-				showError('Fetch Failed', err instanceof Error ? err.message : 'Unknown error');
+				showError('Could not fetch', err instanceof Error ? err.message : undefined);
 			}
 		}, repoPath, useRemote);
 	}
@@ -3854,7 +3856,7 @@
 				pulled = await handlePullResult(result, { ...request, remote: useRemote, branch: branch ?? '' });
 			} catch (err) {
 				debug.error('git', 'Pull failed:', err);
-				showError('Pull Failed', err instanceof Error ? err.message : 'Unknown error');
+				showError('Could not pull', err instanceof Error ? err.message : undefined);
 			}
 		}, repoPath, branch);
 		if (pulled && request.thenPush) await handlePush(repoPath, useRemote);
@@ -3871,8 +3873,8 @@
 			// Counted from HEAD before and after: the old `behind` figure was read
 			// before the pull's own fetch, so new commits were reported as none.
 			const count = result.pulledCount ?? 0;
-			showInfo(
-				'Pull Complete',
+			showSuccess(
+				'Pulled',
 				count > 0
 					? `Pulled ${count} commit${count > 1 ? 's' : ''} from ${request.remote}.`
 					: `Already up to date with ${request.remote}.`
@@ -3904,7 +3906,7 @@
 				});
 				return false;
 			default:
-				showError('Pull Failed', result.message || 'git refused the pull.');
+				showError('Could not pull', result.message || 'git refused the pull.');
 				return false;
 		}
 	}
@@ -3939,7 +3941,7 @@
 				// wrong destination for every fork PR under review.
 				const result = await ws.http('git:push', { projectId: pid, remote: useRemote, branch, repoPath });
 				if (!result.success) {
-					showError('Push Failed', result.message);
+					showError('Could not push', result.message);
 					if (!repoPath) void offerForkIfRefused(result.message, pushTarget?.hasUpstream && !pushTarget.isUrl ? pushTarget.remote : useRemote);
 				} else {
 					await Promise.all([loadBranches(), loadPushTarget()]);
@@ -3949,14 +3951,14 @@
 							? describePushTarget(pushTarget)
 							: useRemote;
 					if (prevAhead > 0) {
-						showInfo('Push Complete', `Pushed ${prevAhead} commit${prevAhead > 1 ? 's' : ''} to ${destination}.`);
+						showSuccess('Pushed', `Pushed ${prevAhead} commit${prevAhead > 1 ? 's' : ''} to ${destination}.`);
 					} else {
-						showInfo('Push Complete', `Branch pushed to ${destination}.`);
+						showSuccess('Pushed', `Branch pushed to ${destination}.`);
 					}
 				}
 			} catch (err) {
 				debug.error('git', 'Push failed:', err);
-				showError('Push Failed', err instanceof Error ? err.message : 'Unknown error');
+				showError('Could not push', err instanceof Error ? err.message : undefined);
 			}
 		}, repoPath, branch);
 	}
@@ -3984,15 +3986,15 @@
 					repoPath
 				});
 				if (!result.success) {
-					showError('Push Failed', result.message);
+					showError('Could not push', result.message);
 				} else {
 					await Promise.all([loadBranches(), loadPushTarget()]);
 					await loadTags();
-					showInfo('Push Complete', `${label} to ${useRemote}.`);
+					showSuccess('Pushed', `${label} to ${useRemote}.`);
 				}
 			} catch (err) {
 				debug.error('git', 'Push variant failed:', err);
-				showError('Push Failed', err instanceof Error ? err.message : 'Unknown error');
+				showError('Could not push', err instanceof Error ? err.message : undefined);
 			}
 		}, repoPath, branch);
 	}
@@ -4003,10 +4005,10 @@
 				await ws.http('git:fetch-all', { projectId, repoPath });
 				await loadBranches();
 				await loadTags();
-				showInfo('Fetch Complete', 'Fetched all remotes and pruned stale branches.');
+				showSuccess('Fetched', 'Fetched all remotes and pruned stale branches.');
 			} catch (err) {
 				debug.error('git', 'Fetch all failed:', err);
-				showError('Fetch Failed', err instanceof Error ? err.message : 'Unknown error');
+				showError('Could not fetch', err instanceof Error ? err.message : undefined);
 			}
 		}, repoPath);
 	}
@@ -4027,7 +4029,7 @@
 				preview = await ws.http('git:force-pull-preview', { projectId: pid, remote, branch, repoPath });
 			} catch (err) {
 				debug.error('git', 'Force pull preview failed:', err);
-				showError('Force Pull Failed', err instanceof Error ? err.message : 'Unknown error');
+				showError('Could not force-pull', err instanceof Error ? err.message : undefined);
 			}
 		}, repoPath, remote);
 		const p = preview as GitForcePullPreview | null;
@@ -4050,7 +4052,7 @@
 		}
 		if (p.localCommits === 0 && p.changedFiles === 0 && p.collidingUntracked.length === 0) {
 			if (p.incomingCommits === 0) {
-				showInfo('Already In Sync', `"${branch}" already matches ${p.target}.`);
+				showInfo('Already in sync', `"${branch}" already matches ${p.target}.`);
 				return;
 			}
 		}
@@ -4078,10 +4080,10 @@
 					);
 				}
 				if (result.stashMessage) parts.push('Your uncommitted changes are saved in the stash.');
-				showInfo('Force Pull Complete', parts.join(' '));
+				showSuccess('Force-pulled', parts.join(' '));
 			} catch (err) {
 				debug.error('git', 'Force pull failed:', err);
-				showError('Force Pull Failed', err instanceof Error ? err.message : 'Unknown error');
+				showError('Could not force-pull', err instanceof Error ? err.message : undefined);
 			}
 		}, repoPath, branch);
 	}
@@ -4093,12 +4095,12 @@
 	function requestAmend(mode: 'keep' | 'message', repoPath?: string, message?: string) {
 		if (blockedFor('amend', repoPath)) return;
 		if (mode === 'keep' && stagedCountFor(repoPath) === 0) {
-			showError('Nothing To Amend', 'Stage the changes you want to add to the last commit first.');
+			showError('Nothing to amend', 'Stage the changes you want to add to the last commit first.');
 			return;
 		}
 		const newMessage = message?.trim();
 		if (mode === 'message' && !newMessage) {
-			showError('No Message', 'Type the new commit message in the message box first.');
+			showError('No commit message', 'Type the new commit message in the message box first.');
 			return;
 		}
 		const branch = infoFor(repoPath)?.current ?? '';
@@ -4131,10 +4133,10 @@
 				}
 				await loadAll();
 				await refreshLogIfVisible();
-				showInfo('Commit Amended', `The last commit is now ${hash.slice(0, 7)}.`);
+				showSuccess('Commit amended', `The last commit is now ${hash.slice(0, 7)}.`);
 			} catch (err) {
 				debug.error('git', 'Amend failed:', err);
-				showError('Amend Failed', err instanceof Error ? err.message : 'Unknown error');
+				showError('Could not amend', err instanceof Error ? err.message : undefined);
 			}
 		}, repoPath);
 	}
@@ -4146,13 +4148,13 @@
 		try {
 			result = await ws.http('git:prune-candidates', { projectId: pid, mode, remote: remoteFor(repoPath), repoPath });
 		} catch (err) {
-			showError('Prune Failed', err instanceof Error ? err.message : 'Unknown error');
+			showError('Could not prune', err instanceof Error ? err.message : undefined);
 			return;
 		}
 		const { defaultBranch, candidates } = result;
 		if (candidates.length === 0) {
 			showInfo(
-				'Nothing To Prune',
+				'Nothing to prune',
 				mode === 'merged'
 					? `No local branch is fully merged into ${defaultBranch ?? 'the default branch'}.`
 					: 'No local branch tracks a deleted remote branch. Run Fetch all & prune first to pick up branches deleted on the remote.'
@@ -4185,16 +4187,16 @@
 				await loadBranches();
 				if (result.failed.length > 0) {
 					showError(
-						'Some Branches Were Kept',
+						'Some branches were kept',
 						result.failed.map(f => `${f.name}: ${f.message}`).join('\n')
 					);
 				}
 				if (result.deleted.length > 0) {
-					showInfo('Branches Pruned', `Deleted ${result.deleted.length} branch${result.deleted.length > 1 ? 'es' : ''}.`);
+					showSuccess('Branches pruned', `Deleted ${result.deleted.length} branch${result.deleted.length > 1 ? 'es' : ''}.`);
 				}
 			} catch (err) {
 				debug.error('git', 'Prune failed:', err);
-				showError('Prune Failed', err instanceof Error ? err.message : 'Unknown error');
+				showError('Could not prune', err instanceof Error ? err.message : undefined);
 			}
 		}, repoPath);
 	}
@@ -4211,10 +4213,10 @@
 						: mode === 'mixed'
 							? 'Changes kept in working tree.'
 							: 'Changes discarded.';
-				showInfo('Commit Undone', detail);
+				showSuccess('Commit undone', detail);
 			} catch (err) {
 				debug.error('git', 'Undo commit failed:', err);
-				showError('Undo Failed', err instanceof Error ? err.message : 'Unknown error');
+				showError('Could not undo the commit', err instanceof Error ? err.message : undefined);
 			}
 		}, repoPath);
 	}
@@ -4277,13 +4279,13 @@
 						await loadBranchCommits(branch.name, true, repoPath);
 					}
 					await refreshLogIfVisible();
-					showInfo(
-						'Commit Undone',
+					showSuccess(
+						'Commit undone',
 						'Changes kept staged. Commit message restored to the input — edit and re-commit when ready.'
 					);
 				} catch (err) {
 					debug.error('git', 'Undo HEAD commit failed:', err);
-					showError('Undo Failed', err instanceof Error ? err.message : 'Unknown error');
+					showError('Could not undo the commit', err instanceof Error ? err.message : undefined);
 				}
 			}, repoPath);
 		};
@@ -4311,16 +4313,16 @@
 						await loadConflicts();
 						showConflictResolver = true;
 					} else {
-						showError('Revert Failed', result.message);
+						showError('Could not revert', result.message);
 					}
 				} else {
 					await loadAll();
 					await refreshLogIfVisible();
-					showInfo('Commit Reverted', 'Created a new commit that undoes the last one.');
+					showSuccess('Commit reverted', 'Created a new commit that undoes the last one.');
 				}
 			} catch (err) {
 				debug.error('git', 'Revert failed:', err);
-				showError('Revert Failed', err instanceof Error ? err.message : 'Unknown error');
+				showError('Could not revert', err instanceof Error ? err.message : undefined);
 			}
 		}, repoPath);
 	}
@@ -4330,15 +4332,15 @@
 			try {
 				const result = await ws.http('git:npm-version', { projectId, bump, repoPath });
 				if (!result.success) {
-					showError('npm version Failed', result.message);
+					showError('Could not change the version', result.message);
 				} else {
 					await loadAll();
 					await refreshLogIfVisible();
-					showInfo('Version Bumped', `Package is now ${result.version}.`);
+					showSuccess('Version changed', `Package is now ${result.version}.`);
 				}
 			} catch (err) {
 				debug.error('git', 'npm version failed:', err);
-				showError('npm version Failed', err instanceof Error ? err.message : 'Unknown error');
+				showError('Could not change the version', err instanceof Error ? err.message : undefined);
 			}
 		}, repoPath);
 	}
@@ -4348,19 +4350,19 @@
 		// A detached HEAD is fine to clean; an operation in progress is not.
 		const operation = infoFor(repoPath)?.operation;
 		if (operation) {
-			showError('Cannot clean', `A ${operation} is in progress — finish or abort it first.`);
+			showError('Could not clean', `A ${operation} is in progress — finish or abort it first.`);
 			return;
 		}
 		let paths: string[];
 		try {
 			({ paths } = await ws.http('git:clean-preview', { projectId, includeIgnored, repoPath }));
 		} catch (err) {
-			showError('Clean Failed', err instanceof Error ? err.message : 'Unknown error');
+			showError('Could not clean', err instanceof Error ? err.message : undefined);
 			return;
 		}
 		if (paths.length === 0) {
 			showInfo(
-				'Nothing To Clean',
+				'Nothing to clean',
 				includeIgnored ? 'There are no untracked or ignored files.' : 'There are no untracked files.'
 			);
 			return;
@@ -4389,10 +4391,10 @@
 			try {
 				await ws.http('git:clean', { projectId, includeIgnored, repoPath });
 				await loadStatus();
-				showInfo('Clean Complete', includeIgnored ? 'Removed untracked and ignored files.' : 'Removed untracked files.');
+				showSuccess('Cleaned', includeIgnored ? 'Removed untracked and ignored files.' : 'Removed untracked files.');
 			} catch (err) {
 				debug.error('git', 'Clean failed:', err);
-				showError('Clean Failed', err instanceof Error ? err.message : 'Unknown error');
+				showError('Could not clean', err instanceof Error ? err.message : undefined);
 			}
 		}, repoPath);
 	}
@@ -4401,10 +4403,10 @@
 		await runMore(async () => {
 			try {
 				await ws.http('git:gc', { projectId, repoPath });
-				showInfo('Optimized', 'Repository garbage collection complete.');
+				showSuccess('Optimized', 'Repository garbage collection complete.');
 			} catch (err) {
 				debug.error('git', 'Optimize failed:', err);
-				showError('Optimize Failed', err instanceof Error ? err.message : 'Unknown error');
+				showError('Could not optimize', err instanceof Error ? err.message : undefined);
 			}
 		}, repoPath);
 	}
@@ -4414,10 +4416,10 @@
 			try {
 				const result = await ws.http('git:submodule-update', { projectId, repoPath });
 				await loadAll();
-				showInfo('Submodules Updated', result.message);
+				showSuccess('Submodules updated', result.message);
 			} catch (err) {
 				debug.error('git', 'Submodule update failed:', err);
-				showError('Submodule Update Failed', err instanceof Error ? err.message : 'Unknown error');
+				showError('Could not update the submodules', err instanceof Error ? err.message : undefined);
 			}
 		}, repoPath);
 	}
@@ -4545,8 +4547,8 @@
 			// The backend refuses to stage leftover `<<<<<<<` markers, and that
 			// refusal is the whole point — it has to reach the user, not the log.
 			showError(
-				'Could Not Resolve',
-				err instanceof Error ? err.message : 'The conflict could not be resolved.'
+				'Could not resolve',
+				err instanceof Error ? err.message : undefined
 			);
 		}
 		});
@@ -4730,8 +4732,8 @@
 		} catch (err) {
 			debug.error('git', 'Failed to send AI conflict resolution prompt:', err);
 			showError(
-				'AI Resolution Failed',
-				err instanceof Error ? err.message : 'Could not send the conflicts to chat.'
+				'Could not send it to the AI',
+				err instanceof Error ? err.message : undefined
 			);
 		}
 	}
@@ -4832,7 +4834,7 @@
 			await Promise.all([loadStash(), loadStatus()]);
 		} catch (err) {
 			debug.error('git', 'Stash save failed:', err);
-			showError('Stash Failed', err instanceof Error ? err.message : 'Unknown error');
+			showError('Could not stash', err instanceof Error ? err.message : undefined);
 		}
 		}, stashRepoPath);
 	}
@@ -4888,14 +4890,14 @@
 				await loadConflicts();
 				const count = conflictFiles.length;
 				showError(
-					`Stash ${verb} — Conflicts`,
+					'The stash has conflicts',
 					`Applied the stash but ${count} file${count === 1 ? '' : 's'} ${count === 1 ? 'has' : 'have'} conflicts. Opening the resolver — the stash is still saved in case you need to abort.`
 				);
 				conflictInitialPath = conflictFiles[0]?.path ?? null;
 				showConflictResolver = true;
 			} else if (result.success) {
-				showInfo(
-					'Stash Applied',
+				showSuccess(
+					'Stash applied',
 					mode === 'pop'
 						? 'Stash popped successfully.'
 						: 'Stash applied — the entry is still in the list.'
@@ -4905,7 +4907,7 @@
 			debug.error('git', `Stash ${mode} failed:`, err);
 			const msg = err instanceof Error ? err.message : 'Unknown error';
 			showError(
-				`Stash ${verb} Failed`,
+				`Could not ${mode} the stash`,
 				msg.replace(/^git stash (pop|apply) failed:\s*/i, '').trim() || msg
 			);
 		}
@@ -4930,7 +4932,7 @@
 						await loadStash();
 					} catch (err) {
 						debug.error('git', 'Stash drop failed:', err);
-						showError('Stash Drop Failed', err instanceof Error ? err.message : 'Unknown error');
+						showError('Could not drop the stash', err instanceof Error ? err.message : undefined);
 					}
 				}, entry.repoPath);
 			}
@@ -5057,7 +5059,7 @@
 			await loadTags();
 		} catch (err) {
 			debug.error('git', 'Create tag failed:', err);
-			showError('Create Tag Failed', err instanceof Error ? err.message : 'Unknown error');
+			showError('Could not create the tag', err instanceof Error ? err.message : undefined);
 		}
 		}, tagRepoPath);
 	}
@@ -5076,7 +5078,7 @@
 						await loadTags();
 					} catch (err) {
 						debug.error('git', 'Delete tag failed:', err);
-						showError('Delete Tag Failed', err instanceof Error ? err.message : 'Unknown error');
+						showError('Could not delete the tag', err instanceof Error ? err.message : undefined);
 					}
 				}, repoPath);
 			}
@@ -5088,21 +5090,21 @@
 		try {
 			const result = await ws.http('git:push-tag', { projectId, name, repoPath });
 			if (!result.success) {
-				showError('Push Tag Failed', result.message);
+				showError('Could not push the tag', result.message);
 			} else {
-				showInfo('Tag Pushed', `Successfully pushed tag "${name}" to remote.`);
+				showSuccess('Tag pushed', `Successfully pushed tag "${name}" to remote.`);
 			}
 		} catch (err) {
 			debug.error('git', 'Push tag failed:', err);
-			showError('Push Tag Failed', err instanceof Error ? err.message : 'Unknown error');
+			showError('Could not push the tag', err instanceof Error ? err.message : undefined);
 		}
 		}, repoPath);
 	}
 
 	async function copyTagHash(hash: string, e: MouseEvent) {
 		e.stopPropagation();
-		if (await copyText(hash)) showInfo('Copied', `Hash ${hash.substring(0, 7)} copied to clipboard`);
-		else showError('Copy Failed', 'Could not copy to clipboard');
+		if (await copyText(hash)) showCopied('Commit hash');
+		else showCopied('Commit hash', false);
 	}
 
 	// ============================
@@ -5298,7 +5300,7 @@
 			disabled: !!fetching, title: fetching ?? undefined, run: handlers.onFetch });
 		if (url) {
 			list.push({ id: 'copy-url', label: 'Copy URL', icon: 'lucide:copy', menuOnly: true,
-				run: () => void copyText(url).then((ok) => ok && showInfo('Copied', `"${url}" copied to clipboard`)) });
+				run: () => void copyText(url).then((ok) => ok && showCopied('Link')) });
 		}
 		list.push({ id: 'remove', label: 'Disconnect', icon: 'lucide:unlink', tone: 'red', danger: true, disabled: !!configuring,
 			title: configuring ?? undefined, run: handlers.onRemove });
@@ -5328,7 +5330,7 @@
 			{ id: 'push', label: 'Push tag to remote', icon: 'lucide:arrow-up-from-line', tone: 'blue', primary: true, disabled: !!tagging,
 				title: tagging ?? undefined, run: () => void handlePushTag(tag.name, repoPath) },
 			{ id: 'copy-name', label: 'Copy tag name', icon: 'lucide:copy', menuOnly: true,
-				run: () => void copyText(tag.name).then((ok) => ok && showInfo('Copied', `Tag "${tag.name}" copied to clipboard`)) },
+				run: () => void copyText(tag.name).then((ok) => ok && showCopied('Tag')) },
 			{ id: 'copy-hash', label: 'Copy commit hash', icon: 'lucide:hash', menuOnly: true, run: () => void copyCommitHash(tag.hash) },
 			{ id: 'delete', label: 'Delete tag', icon: 'lucide:trash-2', tone: 'red', danger: true, disabled: !!tagging,
 				title: tagging ?? undefined, run: () => void handleDeleteTag(tag.name, repoPath) }
@@ -5933,7 +5935,7 @@
 	async function addRemoteFromPicker(name: string, url: string) {
 		await runGitOp(watchScope, 'isConfiguring', async () => {
 			await ws.http('git:add-remote', { projectId, name, url });
-			showInfo('Remote added', `${name} → ${url}`);
+			showSuccess('Remote added', `${name} → ${url}`);
 			await Promise.all([loadBranches(), loadRemotes()]);
 		});
 	}
@@ -5976,6 +5978,11 @@
 		},
 		getViewMode: () => viewMode,
 		canShowDiff: () => openTabs.length > 0,
+		getOpenFile: () => {
+			if (activeView === 'host' || !activeTab) return null;
+			const path = activeTab.filePath;
+			return { name: path.split('/').pop() ?? path, folder: folderOf(path) };
+		},
 		isTwoColumnMode: () => isTwoColumnMode
 	};
 </script>
@@ -6312,23 +6319,22 @@
 					<button type="button" class="shrink-0 whitespace-nowrap px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer border-none {nestedSubTab === 'remote' ? 'bg-violet-500/10 text-violet-600' : 'bg-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'}" onclick={() => setNestedBranchesSubTab(nested.relPath, 'remote')}>Remote ({remoteBranches.length})</button>
 				</div>
 				{#if nestedSubTab === 'local'}
-					<div class="pb-2">
-						<div class="flex items-center gap-2 h-10 px-2.5 bg-slate-100/80 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-800 rounded-lg">
-							<Icon name="lucide:search" class="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
-							<input type="text" value={nestedQ} oninput={(e) => setNestedSearchQuery(nested.relPath, e.currentTarget.value)} placeholder="Search branches..." class="min-w-0 flex-1 bg-transparent border-none outline-none text-slate-900 dark:text-slate-100 text-xs placeholder:text-slate-500 dark:placeholder:text-slate-400" />
-							{#if nestedQ}
-								<button type="button" class="flex items-center justify-center w-5 h-5 bg-transparent border-none rounded text-slate-400 cursor-pointer hover:text-slate-600 dark:hover:text-slate-300" onclick={() => setNestedSearchQuery(nested.relPath, '')} title="Clear search" aria-label="Clear search"><Icon name="lucide:x" class="w-3 h-3" /></button>
-							{/if}
-							{#if nestedSelectionMode}
-								<span class="shrink-0 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">{selectedNestedBranchCount} selected</span>
-								<button type="button" class="shrink-0 px-1.5 py-1 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 bg-transparent hover:bg-slate-200/70 dark:hover:bg-slate-700/70 cursor-pointer" onclick={() => cancelNestedBranchSelection(nested.relPath)}>Cancel</button>
-								{#if selectedNestedBranchCount > 0}
-								<button type="button" aria-label="Delete selected local branches" title="Delete selected local branches" class="shrink-0 inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md border-none text-white bg-red-600 hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap" disabled={!!busyReason('isBranching', nested.path)} onclick={() => deleteBranchesWithUpstream(selectedNestedLocalBranches, nested.path)}><Icon name="lucide:trash-2" class="w-3 h-3" />Delete</button>
-								{/if}
-							{:else if localBranches.some(branch => !branch.isCurrent)}
+					<div class="pb-2 space-y-2">
+						<div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+							<div class="min-w-0 flex-1"><SearchField bind:value={() => nestedQ, (value) => setNestedSearchQuery(nested.relPath, value)} placeholder="Search branches..." /></div>
+							{#if !nestedSelectionMode && localBranches.some(branch => !branch.isCurrent)}
 								<button type="button" aria-label="Select branches" title="Select branches" class="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-md border border-violet-500/20 text-violet-700 dark:text-violet-300 bg-violet-500/10 hover:bg-violet-500/15 hover:border-violet-500/30 active:bg-violet-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500/30 transition-colors duration-150 cursor-pointer" onclick={() => startNestedBranchSelection(nested.relPath)}><Icon name="lucide:list-checks" class="w-3.5 h-3.5 shrink-0 text-violet-500" />Select branches</button>
 							{/if}
 						</div>
+						{#if nestedSelectionMode}
+							<div class="flex flex-wrap items-center justify-end gap-2">
+								<span class="mr-auto text-xs text-slate-500 dark:text-slate-400">{selectedNestedBranchCount} selected</span>
+								<button type="button" class="shrink-0 px-1.5 py-1 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 bg-transparent hover:bg-slate-200/70 dark:hover:bg-slate-700/70 cursor-pointer" onclick={() => cancelNestedBranchSelection(nested.relPath)}>Cancel</button>
+								{#if selectedNestedBranchCount > 0}
+									<button type="button" aria-label="Delete selected local branches" title="Delete selected local branches" class="shrink-0 inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md border-none text-white bg-red-600 hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap" disabled={!!busyReason('isBranching', nested.path)} onclick={() => deleteBranchesWithUpstream(selectedNestedLocalBranches, nested.path)}><Icon name="lucide:trash-2" class="w-3 h-3" />Delete</button>
+								{/if}
+							</div>
+						{/if}
 					</div>
 					<div>
 						{#if nestedShowCreateForm[nested.relPath]}
@@ -6345,20 +6351,21 @@
 					</div>
 				{:else}
 					<div>
-						<div class="flex items-center gap-2 h-10 px-2.5 bg-slate-100/80 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-800 rounded-lg">
-							<Icon name="lucide:search" class="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
-							<input type="text" value={nestedRemoteQ} oninput={(e) => setNestedRemoteSearchQuery(nested.relPath, e.currentTarget.value)} placeholder="Search branches..." class="min-w-0 flex-1 bg-transparent border-none outline-none text-slate-900 dark:text-slate-100 text-xs placeholder:text-slate-500 dark:placeholder:text-slate-400" />
-							{#if nestedRemoteQ}
-								<button type="button" class="flex items-center justify-center w-5 h-5 bg-transparent border-none rounded text-slate-400 cursor-pointer hover:text-slate-600 dark:hover:text-slate-300" onclick={() => setNestedRemoteSearchQuery(nested.relPath, '')} title="Clear search" aria-label="Clear search"><Icon name="lucide:x" class="w-3 h-3" /></button>
-							{/if}
-							{#if nestedSelectionMode}
-								<span class="shrink-0 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">{selectedNestedBranchCount} selected</span>
-								<button type="button" class="shrink-0 px-1.5 py-1 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 bg-transparent hover:bg-slate-200/70 dark:hover:bg-slate-700/70 cursor-pointer" onclick={() => cancelNestedBranchSelection(nested.relPath)}>Cancel</button>
-								{#if selectedNestedBranchCount > 0}
-								<button type="button" aria-label="Delete selected remote branches" title="Delete selected remote branches" class="shrink-0 inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md border-none text-white bg-red-600 hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap" disabled={!!busyReason('isBranching', nested.path)} onclick={() => confirmDeleteRemoteBranches(selectedNestedRemoteBranches, nested.path)}><Icon name="lucide:trash-2" class="w-3 h-3" />Delete</button>
+						<div class="pb-2 space-y-2">
+							<div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+								<div class="min-w-0 flex-1"><SearchField bind:value={() => nestedRemoteQ, (value) => setNestedRemoteSearchQuery(nested.relPath, value)} placeholder="Search branches..." /></div>
+								{#if !nestedSelectionMode && remoteBranches.length > 0}
+									<button type="button" aria-label="Select branches" title="Select branches" class="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-md border border-violet-500/20 text-violet-700 dark:text-violet-300 bg-violet-500/10 hover:bg-violet-500/15 hover:border-violet-500/30 active:bg-violet-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500/30 transition-colors duration-150 cursor-pointer" onclick={() => startNestedBranchSelection(nested.relPath)}><Icon name="lucide:list-checks" class="w-3.5 h-3.5 shrink-0 text-violet-500" />Select branches</button>
 								{/if}
-							{:else if remoteBranches.length > 0}
-								<button type="button" aria-label="Select branches" title="Select branches" class="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-md border border-violet-500/20 text-violet-700 dark:text-violet-300 bg-violet-500/10 hover:bg-violet-500/15 hover:border-violet-500/30 active:bg-violet-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500/30 transition-colors duration-150 cursor-pointer" onclick={() => startNestedBranchSelection(nested.relPath)}><Icon name="lucide:list-checks" class="w-3.5 h-3.5 shrink-0 text-violet-500" />Select branches</button>
+							</div>
+							{#if nestedSelectionMode}
+								<div class="flex flex-wrap items-center justify-end gap-2">
+									<span class="mr-auto text-xs text-slate-500 dark:text-slate-400">{selectedNestedBranchCount} selected</span>
+									<button type="button" class="shrink-0 px-1.5 py-1 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 bg-transparent hover:bg-slate-200/70 dark:hover:bg-slate-700/70 cursor-pointer" onclick={() => cancelNestedBranchSelection(nested.relPath)}>Cancel</button>
+									{#if selectedNestedBranchCount > 0}
+										<button type="button" aria-label="Delete selected remote branches" title="Delete selected remote branches" class="shrink-0 inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md border-none text-white bg-red-600 hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap" disabled={!!busyReason('isBranching', nested.path)} onclick={() => confirmDeleteRemoteBranches(selectedNestedRemoteBranches, nested.path)}><Icon name="lucide:trash-2" class="w-3 h-3" />Delete</button>
+									{/if}
+								</div>
 							{/if}
 						</div>
 					</div>
@@ -8051,7 +8058,7 @@
 <!-- Diff panel snippet -->
 {#snippet diffPanel()}
 	{#if activeView === 'host'}
-		<HostingDetail onBack={isTwoColumnMode ? undefined : () => (viewMode = 'list')} />
+		<HostingDetail onBack={isTwoColumnMode || viewport.isCompact ? undefined : () => (viewMode = 'list')} />
 	{:else}
 	{@render tabBar()}
 	<div class="flex-1 overflow-hidden">
@@ -8061,6 +8068,7 @@
 				isLoading={activeTab.isLoading}
 				inlinePreview={activeTab.section === 'conflicted'}
 				section={activeTab.section}
+				titleShown={viewport.isCompact && !isTwoColumnMode}
 				scrollTop={activeTab.scrollTop ?? 0}
 				onScroll={handleDiffScroll}
 			/>

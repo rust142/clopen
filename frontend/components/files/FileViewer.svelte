@@ -42,7 +42,7 @@
 	import type { TurnChanges } from '$frontend/stores/features/ai-changes.svelte';
 	import { gutterModeState, setGutterViewMode } from '$frontend/stores/ui/gutter-mode.svelte';
 	import { saveShortcut } from '$frontend/utils/save-shortcut';
-	import { addNotification, showError } from '$frontend/stores/ui/notification.svelte';
+	import { showError, showCopied } from '$frontend/stores/ui/notification.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
 	import { canFormatDocument, detectLanguageFromFilename } from '$frontend/components/common/editor/monaco-languages';
 	import { languageOverride, setLanguageOverride } from '$frontend/components/common/editor/language-override.svelte';
@@ -110,6 +110,8 @@
 		onClose?: () => void;
 		/** id applied to the header's filename, so a host modal can label itself by it. */
 		titleId?: string;
+		/** The bar at the top of a compact screen names the file, so the header does not. */
+		titleShown?: boolean;
 		/** Extract an archive next to itself; the header offers it when set. */
 		onExtract?: (file: FileNode) => void;
 		/** Start a file without saving it first; offered while nothing is open. */
@@ -138,6 +140,7 @@
 		onEditorScroll,
 		onClose,
 		titleId,
+		titleShown = false,
 		onExtract,
 		onNewFile
 	}: Props = $props();
@@ -1922,9 +1925,9 @@
 	async function copyToClipboard() {
 		if (!editableContent) return;
 		if (await copyText(editableContent)) {
-			addNotification({ type: 'success', title: 'Copied', message: 'File content copied to clipboard' });
+			showCopied('File');
 		} else {
-			showError('Copy failed', 'The clipboard is not available here');
+			showCopied('File', false);
 		}
 	}
 
@@ -2195,6 +2198,7 @@
 			path={isUntitled ? undefined : displayPath}
 			detail={isUntitled ? 'Not saved yet' : file.type === 'file' ? formatFileSize(file.size || 0) : undefined}
 			{titleId}
+			{titleShown}
 			changes={hasCodeEditor ? { state: changeState, controls: changeControls, onHide: peekOpen ? closeDiffPeek : undefined } : undefined}
 			actions={headerActions}
 			{onClose}
