@@ -4,7 +4,24 @@ import type { editor as MonacoEditor, Uri } from 'monaco-editor';
 import { registerExtraLanguages } from './extra-languages';
 import { MONACO_PATH } from '$shared/constants/monaco';
 
-let monacoPromise: Promise<typeof Monaco> | null = null;
+type MonacoInstance = typeof Monaco & {
+	typescript: {
+		ScriptTarget: { Latest: number };
+		ModuleKind: { ESNext: number };
+		ModuleResolutionKind: { NodeJs: number };
+		JsxEmit: { Preserve: number };
+		typescriptDefaults: { setCompilerOptions(options: object): void; setDiagnosticsOptions(options: object): void };
+		javascriptDefaults: { setCompilerOptions(options: object): void; setDiagnosticsOptions(options: object): void };
+	};
+	json: { jsonDefaults: { setDiagnosticsOptions(options: object): void } };
+	css: {
+		cssDefaults: { setOptions(options: object): void };
+		scssDefaults: { setOptions(options: object): void };
+		lessDefaults: { setOptions(options: object): void };
+	};
+};
+
+let monacoPromise: Promise<MonacoInstance> | null = null;
 let modelCounter = 0;
 
 /**
@@ -24,12 +41,13 @@ export function setSqlCompletionSource(source: (() => SqlCompletionSource) | nul
 	sqlCompletionSource = source;
 }
 
-export function initMonaco(): Promise<typeof Monaco> {
+export function initMonaco(): Promise<MonacoInstance> {
 	if (!monacoPromise) {
 		// From Clopen itself, never a CDN: a script on this page can do anything
 		// the signed-in owner can. Absolute, for the workers it starts from a blob.
 		loader.config({ paths: { vs: `${window.location.origin}${MONACO_PATH}` } });
-		monacoPromise = loader.init().then((monaco) => {
+		monacoPromise = loader.init().then((loaded) => {
+			const monaco = loaded as MonacoInstance;
 			configureCompilerOptions(monaco);
 			configureDiagnostics(monaco);
 			registerExtraLanguages(monaco);
@@ -63,13 +81,13 @@ function extractFilename(path: string): string {
 	return name && name.length > 0 ? name : 'file';
 }
 
-export function createModelUri(monaco: typeof Monaco, path: string | undefined, language: string): Uri {
+export function createModelUri(monaco: MonacoInstance, path: string | undefined, language: string): Uri {
 	const filename = path ? extractFilename(path) : synthesizeFilename(language);
 	return monaco.Uri.parse(`inmemory://clopen/${++modelCounter}/${filename}`);
 }
 
 export function createModel(
-	monaco: typeof Monaco,
+	monaco: MonacoInstance,
 	value: string,
 	language: string,
 	path?: string
@@ -91,7 +109,7 @@ const MAX_CACHED_MODELS = 24;
 const modelRegistry = new Map<string, MonacoEditor.ITextModel>();
 const viewStateRegistry = new Map<string, MonacoEditor.ICodeEditorViewState>();
 
-function stableModelUri(monaco: typeof Monaco, path: string): Uri {
+function stableModelUri(monaco: MonacoInstance, path: string): Uri {
 	// Single encoded segment → a stable, collision-free URI per path.
 	return monaco.Uri.parse(`inmemory://clopen-file/${encodeURIComponent(path)}`);
 }
@@ -120,7 +138,7 @@ function evictIfNeeded(): void {
  * the caller's content. Paths-less editors are never cached.
  */
 export function getOrCreateCachedModel(
-	monaco: typeof Monaco,
+	monaco: MonacoInstance,
 	value: string,
 	language: string,
 	path?: string
@@ -167,8 +185,8 @@ export function getModelViewState(
 	return path ? viewStateRegistry.get(path) : undefined;
 }
 
-function configureCompilerOptions(monaco: typeof Monaco) {
-	const ts = monaco.languages.typescript;
+function configureCompilerOptions(monaco: MonacoInstance) {
+	const ts = monaco.typescript;
 	const compilerOptions = {
 		target: ts.ScriptTarget.Latest,
 		module: ts.ModuleKind.ESNext,
@@ -184,19 +202,19 @@ function configureCompilerOptions(monaco: typeof Monaco) {
 	ts.javascriptDefaults.setCompilerOptions(compilerOptions);
 }
 
-function configureDiagnostics(monaco: typeof Monaco) {
+function configureDiagnostics(monaco: MonacoInstance) {
 	const tsDiagnostics = {
 		noSemanticValidation: true,
 		noSyntaxValidation: false,
 		noSuggestionDiagnostics: true,
 	};
-	monaco.languages.typescript.typescriptDefaults.setDiagnosticsOptions(tsDiagnostics);
-	monaco.languages.typescript.javascriptDefaults.setDiagnosticsOptions(tsDiagnostics);
+	monaco.typescript.typescriptDefaults.setDiagnosticsOptions(tsDiagnostics);
+	monaco.typescript.javascriptDefaults.setDiagnosticsOptions(tsDiagnostics);
 
-	monaco.languages.json.jsonDefaults.setDiagnosticsOptions({ validate: false });
-	monaco.languages.css.cssDefaults.setOptions({ validate: false });
-	monaco.languages.css.scssDefaults.setOptions({ validate: false });
-	monaco.languages.css.lessDefaults.setOptions({ validate: false });
+	monaco.json.jsonDefaults.setDiagnosticsOptions({ validate: false });
+	monaco.css.cssDefaults.setOptions({ validate: false });
+	monaco.css.scssDefaults.setOptions({ validate: false });
+	monaco.css.lessDefaults.setOptions({ validate: false });
 }
 
 let sqlProviderDisposable: Monaco.IDisposable | null = null;
@@ -226,7 +244,7 @@ function sqlContextAt(textBeforeCursor: string): SqlContext {
 	return 'general';
 }
 
-function registerSqlAutocomplete(monaco: typeof Monaco) {
+function registerSqlAutocomplete(monaco: MonacoInstance) {
 	if (sqlProviderDisposable) {
 		sqlProviderDisposable.dispose();
 	}

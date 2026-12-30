@@ -150,13 +150,13 @@
 					<p class="text-xs text-slate-500 dark:text-slate-500 max-w-xs">
 						Ping a host repeatedly to watch reachability and latency over time.
 					</p>
-					<p class="text-[11px] text-slate-400 dark:text-slate-500 max-w-xs">
+					<p class="text-xs text-slate-400 dark:text-slate-500 max-w-xs">
 						History is capped at 120 samples and kept in memory only.
 					</p>
 				{/if}
 			</div>
 		{:else}
-			<div class="flex items-center gap-2 px-1 text-[11px] text-slate-500 dark:text-slate-400">
+			<div class="flex items-center gap-2 px-1 text-xs text-slate-500 dark:text-slate-400">
 				<span class="font-mono truncate">{store.target.trim()}</span>
 				<span class="shrink-0">·</span>
 				<span class="shrink-0">{total} samples</span>
@@ -193,7 +193,7 @@
 				<div class="flex items-end gap-0.5 h-20 px-0.5 pt-2 border-b border-slate-100 dark:border-slate-800">
 					{#each bars as sample (sample.at)}
 						<span
-							class="flex-1 min-w-[2px] max-w-2 rounded-t-sm transition-all duration-150 {sample.alive
+							class="flex-1 min-w-[0.133rem] max-w-2 rounded-t-sm transition-all duration-150 {sample.alive
 								? 'bg-emerald-500/70'
 								: 'bg-rose-500/70'}"
 							style="height: {barHeight(sample)}%"
@@ -202,7 +202,7 @@
 					{/each}
 				</div>
 
-				<dl class="grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-2 text-[11px]">
+				<dl class="grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-2 text-xs">
 					<div class="flex flex-col gap-0.5">
 						<dt class="text-slate-500 dark:text-slate-400">Received</dt>
 						<dd class="font-mono text-slate-800 dark:text-slate-200">

@@ -78,19 +78,19 @@
 				<p class="text-xs text-slate-500 dark:text-slate-400 max-w-xs">
 					Resolve a host, dial a port and read its certificate.
 				</p>
-				<p class="text-[11px] text-slate-400 dark:text-slate-500 max-w-xs">
+				<p class="text-xs text-slate-400 dark:text-slate-500 max-w-xs">
 					A bare host tries <code class="font-mono">https</code> on :443, then
 					<code class="font-mono">http</code> on :80. Name a port to check anything else.
 				</p>
 			</div>
 		{:else}
-			<div class="flex items-center gap-2 px-1 text-[11px] text-slate-500 dark:text-slate-400">
+			<div class="flex items-center gap-2 px-1 text-xs text-slate-500 dark:text-slate-400">
 				<span class="font-mono truncate">
 					{report.host}{report.port === null ? '' : `:${report.port}`}
 				</span>
 				{#if report.autoScheme}
 					<span
-						class="shrink-0 px-1.5 py-0.5 rounded-md bg-violet-500/10 font-mono text-[10px] text-violet-600 dark:text-violet-400"
+						class="shrink-0 px-1.5 py-0.5 rounded-md bg-violet-500/10 font-mono text-xs text-violet-600 dark:text-violet-400"
 					>
 						auto → {report.autoScheme} :{report.port}
 					</span>
@@ -111,7 +111,7 @@
 						<span class="text-xs font-semibold text-slate-800 dark:text-slate-200">DNS</span>
 					</div>
 					<span
-						class="shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-semibold uppercase {TONE[
+						class="shrink-0 px-1.5 py-0.5 rounded-md text-xs font-semibold uppercase {TONE[
 							report.dns.status
 						]}"
 					>
@@ -122,7 +122,7 @@
 					<div class="flex flex-wrap gap-1">
 						{#each report.dns.addresses as address (address)}
 							<span
-								class="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono text-[11px] text-slate-700 dark:text-slate-300"
+								class="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono text-xs text-slate-700 dark:text-slate-300"
 							>
 								{address}
 							</span>
@@ -130,13 +130,13 @@
 					</div>
 				{/if}
 				{#if report.dns.cname}
-					<p class="text-[11px] text-slate-500 dark:text-slate-400 font-mono truncate">
+					<p class="text-xs text-slate-500 dark:text-slate-400 font-mono truncate">
 						alias → {report.dns.cname}
 					</p>
 				{/if}
-				<p class="text-[11px] text-slate-500 dark:text-slate-400">{report.dns.ms} ms</p>
+				<p class="text-xs text-slate-500 dark:text-slate-400">{report.dns.ms} ms</p>
 				{#if report.dns.error}
-					<p class="text-[11px] text-rose-600 dark:text-rose-400 break-words">{report.dns.error}</p>
+					<p class="text-xs text-rose-600 dark:text-rose-400 break-words">{report.dns.error}</p>
 				{/if}
 			</section>
 
@@ -152,7 +152,7 @@
 							</span>
 						</div>
 						<span
-							class="shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-semibold uppercase {TONE[
+							class="shrink-0 px-1.5 py-0.5 rounded-md text-xs font-semibold uppercase {TONE[
 								report.reach.status
 							]}"
 						>
@@ -163,18 +163,18 @@
 						<div class="flex flex-wrap items-center gap-1">
 							{#each report.reach.samples as sample, index (index)}
 								<span
-									class="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono text-[11px] text-slate-700 dark:text-slate-300"
+									class="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono text-xs text-slate-700 dark:text-slate-300"
 								>
 									{sample} ms
 								</span>
 							{/each}
 						</div>
-						<p class="text-[11px] text-slate-500 dark:text-slate-400">
+						<p class="text-xs text-slate-500 dark:text-slate-400">
 							min {report.reach.minMs} · avg {report.reach.avgMs} · max {report.reach.maxMs} ms
 						</p>
 					{/if}
 					{#if report.reach.error}
-						<p class="text-[11px] text-rose-600 dark:text-rose-400 break-words">
+						<p class="text-xs text-rose-600 dark:text-rose-400 break-words">
 							{report.reach.error}
 						</p>
 					{/if}
@@ -193,7 +193,7 @@
 							</span>
 						</div>
 						<span
-							class="shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-semibold uppercase {TONE[
+							class="shrink-0 px-1.5 py-0.5 rounded-md text-xs font-semibold uppercase {TONE[
 								report.tls.status
 							]}"
 						>
@@ -201,7 +201,7 @@
 						</span>
 					</div>
 					{#if report.tls.validTo}
-						<dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[11px]">
+						<dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
 							<dt class="text-slate-500 dark:text-slate-400">Subject</dt>
 							<dd class="font-mono text-slate-800 dark:text-slate-200 truncate">
 								{report.tls.subject ?? '—'}
@@ -228,13 +228,13 @@
 							<div class="flex flex-wrap gap-1">
 								{#each report.tls.san.slice(0, 6) as name (name)}
 									<span
-										class="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono text-[11px] text-slate-700 dark:text-slate-300"
+										class="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono text-xs text-slate-700 dark:text-slate-300"
 									>
 										{name}
 									</span>
 								{/each}
 								{#if report.tls.san.length > 6}
-									<span class="text-[11px] text-slate-500 dark:text-slate-400">
+									<span class="text-xs text-slate-500 dark:text-slate-400">
 										+{report.tls.san.length - 6} more
 									</span>
 								{/if}
@@ -242,17 +242,17 @@
 						{/if}
 					{/if}
 					{#if report.tls.error}
-						<p class="text-[11px] text-amber-600 dark:text-amber-400 break-words">
+						<p class="text-xs text-amber-600 dark:text-amber-400 break-words">
 							{report.tls.error}
 						</p>
 					{/if}
 				</section>
 			{:else if report.autoError}
-				<p class="px-1 text-[11px] text-amber-600 dark:text-amber-400 break-words">
+				<p class="px-1 text-xs text-amber-600 dark:text-amber-400 break-words">
 					{report.autoError}
 				</p>
 			{:else}
-				<p class="px-1 text-[11px] text-slate-500 dark:text-slate-400">
+				<p class="px-1 text-xs text-slate-500 dark:text-slate-400">
 					No reachability or certificate check ran for this target.
 				</p>
 			{/if}

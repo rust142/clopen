@@ -77,14 +77,14 @@
 						<span class="text-xs font-semibold text-slate-800 dark:text-slate-200">Response</span>
 					</div>
 					<span
-						class="shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-semibold font-mono {statusTone(
+						class="shrink-0 px-1.5 py-0.5 rounded-md text-xs font-semibold font-mono {statusTone(
 							report
 						)}"
 					>
 						{report.status || '—'} {report.statusText}
 					</span>
 				</div>
-				<div class="flex flex-col gap-1 text-[11px]">
+				<div class="flex flex-col gap-1 text-xs">
 					<span class="font-mono text-slate-800 dark:text-slate-200 break-all">
 						{report.finalUrl}
 					</span>
@@ -96,7 +96,7 @@
 					</span>
 				</div>
 				{#if report.error}
-					<p class="text-[11px] text-rose-600 dark:text-rose-400 break-words">{report.error}</p>
+					<p class="text-xs text-rose-600 dark:text-rose-400 break-words">{report.error}</p>
 				{/if}
 			</section>
 
@@ -129,7 +129,7 @@
 							Extended checks ({extendedHeaders.length})
 						</span>
 						{#if extendedFlags}
-							<span class="text-[11px] text-amber-600 dark:text-amber-400">
+							<span class="text-xs text-amber-600 dark:text-amber-400">
 								{extendedFlags} flagged
 							</span>
 						{/if}
@@ -147,7 +147,7 @@
 			{#snippet headerRows(headers: HttpSecurityHeader[])}
 				<ul class="flex flex-col divide-y divide-slate-100 dark:divide-slate-800">
 					{#each headers as header (header.name)}
-						<li class="flex items-start gap-2 py-1.5 min-w-0 text-[11px]">
+						<li class="flex items-start gap-2 py-1.5 min-w-0 text-xs">
 							<span
 								class="mt-1 w-1.5 h-1.5 rounded-full shrink-0 {headerTone(header)}"
 								title={header.status}
@@ -178,11 +178,11 @@
 					<ul class="flex flex-wrap gap-1.5">
 						{#each report.techHints as hint (hint.name)}
 							<li
-								class="flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-violet-500/10 text-[11px] text-violet-700 dark:text-violet-300"
+								class="flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-violet-500/10 text-xs text-violet-700 dark:text-violet-300"
 								title="Source: {hint.source}"
 							>
 								<span class="font-medium">{hint.name}</span>
-								<span class="font-mono text-[10px] text-violet-500/80 dark:text-violet-400/80">
+								<span class="font-mono text-xs text-violet-500/80 dark:text-violet-400/80">
 									{hint.source}
 								</span>
 							</li>
@@ -203,28 +203,28 @@
 					</div>
 					<ul class="flex flex-col divide-y divide-slate-100 dark:divide-slate-800">
 						{#each report.cookies as cookie, index (index)}
-							<li class="flex flex-col gap-1 py-1.5 min-w-0 text-[11px]">
+							<li class="flex flex-col gap-1 py-1.5 min-w-0 text-xs">
 								<div class="flex flex-wrap items-center gap-1.5 min-w-0">
 									<span class="font-mono text-slate-800 dark:text-slate-200 break-all">
 										{cookie.name}
 									</span>
 									<span class="ml-auto flex flex-wrap items-center gap-1 shrink-0">
 										<span
-											class="px-1.5 py-0.5 rounded-md text-[10px] {cookie.secure
+											class="px-1.5 py-0.5 rounded-md text-xs {cookie.secure
 												? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
 												: 'bg-rose-500/10 text-rose-700 dark:text-rose-300'}"
 										>
 											Secure
 										</span>
 										<span
-											class="px-1.5 py-0.5 rounded-md text-[10px] {cookie.httpOnly
+											class="px-1.5 py-0.5 rounded-md text-xs {cookie.httpOnly
 												? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
 												: 'bg-rose-500/10 text-rose-700 dark:text-rose-300'}"
 										>
 											HttpOnly
 										</span>
 										<span
-											class="px-1.5 py-0.5 rounded-md text-[10px] {cookie.sameSite
+											class="px-1.5 py-0.5 rounded-md text-xs {cookie.sameSite
 												? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
 												: 'bg-rose-500/10 text-rose-700 dark:text-rose-300'}"
 										>
@@ -253,7 +253,7 @@
 					</div>
 					<ul class="flex flex-col divide-y divide-slate-100 dark:divide-slate-800">
 						{#each report.hops as hop, index (index)}
-							<li class="flex items-start gap-2 py-1.5 min-w-0 text-[11px]">
+							<li class="flex items-start gap-2 py-1.5 min-w-0 text-xs">
 								<span class="font-mono shrink-0 text-slate-500 dark:text-slate-400">
 									{hop.status}
 								</span>
@@ -279,7 +279,7 @@
 							Headers ({report.headers.length})
 						</span>
 					</div>
-					<dl class="flex flex-col divide-y divide-slate-100 dark:divide-slate-800 text-[11px]">
+					<dl class="flex flex-col divide-y divide-slate-100 dark:divide-slate-800 text-xs">
 						{#each report.headers as header, index (`${header.name}:${index}`)}
 							<div class="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] gap-2 py-1.5">
 								<dt class="font-mono text-slate-500 dark:text-slate-400 break-all">

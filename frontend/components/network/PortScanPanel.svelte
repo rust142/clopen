@@ -69,12 +69,12 @@
 <div
 	class="flex flex-wrap items-center gap-1.5 px-3 py-2 shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
 >
-	<span class="text-[11px] text-slate-500 dark:text-slate-400 shrink-0">Presets</span>
+	<span class="text-xs text-slate-500 dark:text-slate-400 shrink-0">Presets</span>
 	{#each PORT_PRESETS as preset (preset.id)}
 		{@const active = activePreset === preset.id}
 		<button
 			type="button"
-			class="flex items-center h-6 px-2 rounded-md border-none text-[11px] font-medium cursor-pointer transition-all duration-150
+			class="flex items-center h-6 px-2 rounded-md border-none text-xs font-medium cursor-pointer transition-all duration-150
 				{active
 				? 'bg-violet-500/10 text-violet-600 dark:text-violet-400'
 				: 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-violet-500/10 hover:text-violet-600 dark:hover:text-violet-400'}"
@@ -103,12 +103,12 @@
 				<p class="text-xs text-slate-500 dark:text-slate-400 max-w-xs">
 					Check which TCP ports accept a connect. Up to 200 ports per run.
 				</p>
-				<p class="text-[11px] text-slate-400 dark:text-slate-500 max-w-xs">
+				<p class="text-xs text-slate-400 dark:text-slate-500 max-w-xs">
 					Use commas and ranges, like <code class="font-mono">22,80,443,8000-8010</code>.
 				</p>
 			</div>
 		{:else}
-			<div class="flex items-center gap-2 px-1 text-[11px] text-slate-500 dark:text-slate-400">
+			<div class="flex items-center gap-2 px-1 text-xs text-slate-500 dark:text-slate-400">
 				<span class="font-mono truncate">{report.host}</span>
 				<span class="shrink-0">·</span>
 				<span class="shrink-0">{report.scanned} scanned</span>
@@ -139,19 +139,19 @@
 									:{entry.port}
 								</span>
 								<span
-									class="font-mono text-[11px] text-violet-600 dark:text-violet-400 truncate"
+									class="font-mono text-xs text-violet-600 dark:text-violet-400 truncate"
 									title={entry.service ?? 'No service name for this port'}
 								>
 									{entry.service ?? '—'}
 								</span>
-								<span class="font-mono text-[11px] text-slate-500 dark:text-slate-400 text-right">
+								<span class="font-mono text-xs text-slate-500 dark:text-slate-400 text-right">
 									{entry.ms !== null ? `${entry.ms} ms` : '—'}
 								</span>
 							</li>
 						{/each}
 					</ul>
 				{:else}
-					<p class="text-[11px] text-slate-500 dark:text-slate-400">
+					<p class="text-xs text-slate-500 dark:text-slate-400">
 						No open ports answered on that host.
 					</p>
 				{/if}
@@ -170,11 +170,11 @@
 					<ul class="flex flex-col divide-y divide-slate-100 dark:divide-slate-800 pt-2">
 						{#each closed as entry (entry.port)}
 							<li
-								class="grid grid-cols-[4rem_minmax(0,1fr)_auto] items-center gap-x-2 py-1.5 min-w-0 text-[11px]"
+								class="grid grid-cols-[4rem_minmax(0,1fr)_auto] items-center gap-x-2 py-1.5 min-w-0 text-xs"
 							>
 								<span class="font-mono text-slate-700 dark:text-slate-300">:{entry.port}</span>
 								<span
-									class="font-mono text-[10px] text-slate-500 dark:text-slate-400 truncate"
+									class="font-mono text-xs text-slate-500 dark:text-slate-400 truncate"
 									title={entry.service ?? 'No service name for this port'}
 								>
 									{entry.service ?? '—'}

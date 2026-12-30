@@ -83,7 +83,7 @@
 	bare
 	mobileFullscreen
 	ariaLabelledBy="network-title"
-	className="flex flex-col w-full max-w-4xl h-[85dvh] max-h-[820px] bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-[0_25px_50px_-12px_rgba(0,0,0,0.25)] dark:shadow-[0_25px_50px_-12px_rgba(0,0,0,0.5)]"
+	className="flex flex-col w-full max-w-4xl h-[85dvh] max-h-[54.667rem] bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-[0_1.667rem_3.333rem_-0.8rem_rgba(0,0,0,0.25)] dark:shadow-[0_1.667rem_3.333rem_-0.8rem_rgba(0,0,0,0.5)]"
 >
 	{#snippet children()}
 		<header
@@ -121,7 +121,7 @@
 					<span class="min-w-0 flex-1 truncate text-xs font-semibold text-slate-800 dark:text-slate-100">
 						{activeFeature.label}
 					</span>
-					<span class="text-[11px] font-medium text-violet-600 dark:text-violet-400">Change tool</span>
+					<span class="text-xs font-medium text-violet-600 dark:text-violet-400">Change tool</span>
 					<Icon
 						name={isMobileMenuOpen ? 'lucide:chevron-up' : 'lucide:chevron-down'}
 						class="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400"
@@ -174,7 +174,7 @@
 					aria-label="Network tools"
 				>
 					{#if filteredGroups.length === 0}
-						<p class="px-2 py-2 text-[11px] text-slate-500 dark:text-slate-400">
+						<p class="px-2 py-2 text-xs text-slate-500 dark:text-slate-400">
 							No tools match “{query.trim()}”.
 						</p>
 					{:else}
@@ -186,7 +186,7 @@
 								></div>
 							{/if}
 							<div class="flex shrink-0 flex-col gap-1">
-								<div class="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<div class="px-2.5 pb-1 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 									{group.name}
 								</div>
 								{#each group.features as feature (feature.id)}
@@ -203,7 +203,7 @@
 										<Icon name={feature.icon} class="w-4 h-4 shrink-0" />
 										<span class="flex min-w-0 flex-col">
 											<span class="truncate">{feature.label}</span>
-											<span class="text-[11px] font-normal leading-snug text-slate-500 dark:text-slate-400 md:truncate md:text-[10px]">
+											<span class="text-xs font-normal leading-snug text-slate-500 dark:text-slate-400 md:truncate md:text-xs">
 												{feature.description}
 											</span>
 										</span>

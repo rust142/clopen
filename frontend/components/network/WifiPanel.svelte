@@ -23,7 +23,7 @@
 <div
 	class="flex items-center justify-between gap-2 px-3 py-2 shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
 >
-	<div class="flex items-center gap-2 min-w-0 text-[11px] text-slate-500 dark:text-slate-400">
+	<div class="flex items-center gap-2 min-w-0 text-xs text-slate-500 dark:text-slate-400">
 		<Icon name="lucide:wifi" class="w-3.5 h-3.5 shrink-0 text-violet-500" />
 		<span class="text-xs font-semibold text-slate-800 dark:text-slate-200 shrink-0">Wi-Fi link</span>
 		{#if report}
@@ -79,7 +79,7 @@
 					</span>
 				</div>
 				{#if report.connected}
-					<dl class="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11px]">
+					<dl class="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
 						<div class="flex flex-col min-w-0">
 							<dt class="text-slate-500 dark:text-slate-400">Interface</dt>
 							<dd class="font-mono text-slate-800 dark:text-slate-200">{fmt(report.iface)}</dd>
@@ -127,7 +127,7 @@
 					</dl>
 				{/if}
 			</section>
-			<p class="px-1 text-[11px] text-slate-400 dark:text-slate-500">
+			<p class="px-1 text-xs text-slate-400 dark:text-slate-500">
 				SSID and BSSID can be redacted without location permission. Linux and Windows report
 				signal as a percentage, so dBm stays blank there.
 			</p>

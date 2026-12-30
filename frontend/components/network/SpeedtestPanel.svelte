@@ -138,7 +138,7 @@
 			</div>
 		{/if}
 
-		<div class="flex flex-col items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
+		<div class="flex flex-col items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
 			<div class="flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
 				<Icon name="lucide:cloud" class="w-3.5 h-3.5 shrink-0 text-slate-400" />
 				<span>{store.latency?.serverName ?? 'Cloudflare nearest edge'}</span>
@@ -170,7 +170,7 @@
 
 		<svg
 			viewBox="0 0 260 208"
-			class="w-full max-w-[300px] shrink-0 text-slate-400 dark:text-slate-500"
+			class="w-full max-w-80 shrink-0 text-slate-400 dark:text-slate-500"
 			role="img"
 			aria-label="Bandwidth {displayValue} megabits per second"
 		>
@@ -208,7 +208,7 @@
 					y={tick.label.y}
 					text-anchor="middle"
 					dominant-baseline="middle"
-					class="fill-current text-[8px]"
+					class="fill-current text-[0.533rem]"
 				>
 					{tick.text}
 				</text>
@@ -272,20 +272,20 @@
 						? 'border-l border-slate-200 dark:border-slate-800'
 						: ''}"
 				>
-					<span class="text-[10px] font-medium uppercase tracking-wide text-slate-400 dark:text-slate-500">
+					<span class="text-xs font-medium uppercase tracking-wide text-slate-400 dark:text-slate-500">
 						{stat.label}
 					</span>
 					<span class="flex items-baseline gap-1 min-w-0">
 						<span class="font-mono text-sm font-semibold text-slate-800 dark:text-slate-100">
 							{stat.value}
 						</span>
-						<span class="text-[10px] text-slate-400 dark:text-slate-500">{stat.unit}</span>
+						<span class="text-xs text-slate-400 dark:text-slate-500">{stat.unit}</span>
 					</span>
 				</div>
 			{/each}
 		</div>
 
-		<p class="max-w-sm px-1 text-center text-[11px] text-slate-400 dark:text-slate-500">
+		<p class="max-w-sm px-1 text-center text-xs text-slate-400 dark:text-slate-500">
 			Download is measured for up to 10s; upload adapts its payload for a steadier reading
 			through Cloudflare's nearest edge. Other traffic on this link shares the result.
 		</p>

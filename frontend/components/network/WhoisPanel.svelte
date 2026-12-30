@@ -44,13 +44,13 @@
 				<p class="text-xs text-slate-500 dark:text-slate-400 max-w-xs">
 					Look up registration data for a domain, an IP address or an AS number.
 				</p>
-				<p class="text-[11px] text-slate-400 dark:text-slate-500 max-w-xs">
+				<p class="text-xs text-slate-400 dark:text-slate-500 max-w-xs">
 					Type <code class="font-mono">example.com</code>,
 					<code class="font-mono">1.1.1.1</code> or <code class="font-mono">AS13335</code>.
 				</p>
 			</div>
 		{:else}
-			<div class="flex items-center gap-2 px-1 text-[11px] text-slate-500 dark:text-slate-400">
+			<div class="flex items-center gap-2 px-1 text-xs text-slate-500 dark:text-slate-400">
 				<span class="font-mono truncate">{report.query}</span>
 				<span class="shrink-0">·</span>
 				<span class="shrink-0">{KIND_LABEL[report.kind] ?? report.kind}</span>
@@ -76,7 +76,7 @@
 						</span>
 					</div>
 					{#if report.fields.length}
-						<dl class="flex flex-col divide-y divide-slate-100 dark:divide-slate-800 text-[11px]">
+						<dl class="flex flex-col divide-y divide-slate-100 dark:divide-slate-800 text-xs">
 							{#each report.fields as field (field.label + field.value)}
 								<div class="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] gap-2 py-1.5">
 									<dt class="text-slate-500 dark:text-slate-400">{field.label}</dt>
@@ -87,7 +87,7 @@
 							{/each}
 						</dl>
 					{:else}
-						<p class="text-[11px] text-slate-500 dark:text-slate-400">
+						<p class="text-xs text-slate-500 dark:text-slate-400">
 							The registry returned no descriptive fields.
 						</p>
 					{/if}
@@ -95,7 +95,7 @@
 						<div class="flex flex-wrap gap-1 pt-1">
 							{#each report.statuses as status (status)}
 								<span
-									class="px-1.5 py-0.5 rounded-md bg-violet-500/10 font-mono text-[10px] text-violet-700 dark:text-violet-300"
+									class="px-1.5 py-0.5 rounded-md bg-violet-500/10 font-mono text-xs text-violet-700 dark:text-violet-300"
 								>
 									{status}
 								</span>
@@ -104,7 +104,7 @@
 					{/if}
 					{#if report.link}
 						<a
-							class="inline-flex items-center gap-1.5 text-[11px] text-violet-600 dark:text-violet-400 hover:underline"
+							class="inline-flex items-center gap-1.5 text-xs text-violet-600 dark:text-violet-400 hover:underline"
 							href={report.link}
 							target="_blank"
 							rel="noopener noreferrer"
@@ -131,12 +131,12 @@
 									class="grid grid-cols-[6.5rem_minmax(0,1fr)] items-baseline gap-x-2 py-1.5 min-w-0"
 								>
 									<span
-										class="justify-self-start px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono text-[10px] text-slate-600 dark:text-slate-400 truncate max-w-full"
+										class="justify-self-start px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono text-xs text-slate-600 dark:text-slate-400 truncate max-w-full"
 										title={entity.role}
 									>
 										{entity.role}
 									</span>
-									<span class="text-[11px] text-slate-800 dark:text-slate-200 break-words min-w-0">
+									<span class="text-xs text-slate-800 dark:text-slate-200 break-words min-w-0">
 										{entity.name}
 									</span>
 								</li>
@@ -161,14 +161,14 @@
 									class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-2 py-1.5 min-w-0"
 								>
 									<a
-										class="font-mono text-[11px] text-violet-600 dark:text-violet-400 hover:underline truncate min-w-0"
+										class="font-mono text-xs text-violet-600 dark:text-violet-400 hover:underline truncate min-w-0"
 										href="mailto:{email.address}"
 										title={email.address}
 									>
 										{email.address}
 									</a>
 									<span
-										class="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono text-[10px] text-slate-600 dark:text-slate-400"
+										class="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono text-xs text-slate-600 dark:text-slate-400"
 									>
 										{email.role}
 									</span>
@@ -190,7 +190,7 @@
 						</div>
 						<ul class="flex flex-col divide-y divide-slate-100 dark:divide-slate-800">
 							{#each report.nameservers as nameserver (nameserver)}
-								<li class="py-1.5 font-mono text-[11px] text-slate-700 dark:text-slate-300 break-all">
+								<li class="py-1.5 font-mono text-xs text-slate-700 dark:text-slate-300 break-all">
 									{nameserver}
 								</li>
 							{/each}

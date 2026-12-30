@@ -27,7 +27,7 @@
 <div
 	class="flex items-center justify-between gap-2 px-3 py-2 shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
 >
-	<div class="flex items-center gap-2 min-w-0 text-[11px] text-slate-500 dark:text-slate-400">
+	<div class="flex items-center gap-2 min-w-0 text-xs text-slate-500 dark:text-slate-400">
 		<Icon name="lucide:server" class="w-3.5 h-3.5 shrink-0 text-violet-500" />
 		<span class="text-xs font-semibold text-slate-800 dark:text-slate-200 shrink-0">
 			DHCP & resolver
@@ -104,21 +104,21 @@
 										{lease.ipAddress ?? '—'}
 									</span>
 									{#if lease.iface}
-										<span class="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono text-[10px] text-slate-500 dark:text-slate-400">
+										<span class="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono text-xs text-slate-500 dark:text-slate-400">
 											{lease.iface}
 										</span>
 									{:else}
 										<span></span>
 									{/if}
 									{#if lease.leaseType}
-										<span class="px-1.5 py-0.5 rounded-md bg-emerald-500/10 text-[10px] text-emerald-700 dark:text-emerald-300">
+										<span class="px-1.5 py-0.5 rounded-md bg-emerald-500/10 text-xs text-emerald-700 dark:text-emerald-300">
 											{lease.leaseType}
 										</span>
 									{:else}
 										<span></span>
 									{/if}
 								</div>
-								<dl class="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px]">
+								<dl class="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
 									<div class="grid grid-cols-[3.75rem_minmax(0,1fr)] items-baseline gap-1 min-w-0">
 										<dt class="text-slate-500 dark:text-slate-400">Mask</dt>
 										<dd class="font-mono text-slate-700 dark:text-slate-300 truncate">{lease.subnetMask ?? '—'}</dd>
@@ -138,7 +138,7 @@
 								</dl>
 								{#if lease.dnsServers.length}
 									<div
-										class="grid grid-cols-[3.75rem_minmax(0,1fr)] items-baseline gap-1 text-[11px] min-w-0"
+										class="grid grid-cols-[3.75rem_minmax(0,1fr)] items-baseline gap-1 text-xs min-w-0"
 									>
 										<span class="text-slate-500 dark:text-slate-400">DNS</span>
 										<span
@@ -151,7 +151,7 @@
 								{/if}
 								{#if lease.domainSearch.length}
 									<div
-										class="grid grid-cols-[3.75rem_minmax(0,1fr)] items-baseline gap-1 text-[11px] min-w-0"
+										class="grid grid-cols-[3.75rem_minmax(0,1fr)] items-baseline gap-1 text-xs min-w-0"
 									>
 										<span class="text-slate-500 dark:text-slate-400">Search</span>
 										<span
@@ -166,7 +166,7 @@
 						{/each}
 					</div>
 				{:else}
-					<p class="text-[11px] text-slate-500 dark:text-slate-400">
+					<p class="text-xs text-slate-500 dark:text-slate-400">
 						No DHCP lease packet readable on this system.
 					</p>
 				{/if}
@@ -184,7 +184,7 @@
 				{#if report.resolverOrder.length}
 					<ol class="flex flex-col divide-y divide-slate-100 dark:divide-slate-800">
 						{#each report.resolverOrder as resolver, index (index)}
-							<li class="grid grid-cols-[1.25rem_minmax(0,1fr)] items-start gap-x-2 py-1.5 text-[11px] min-w-0">
+							<li class="grid grid-cols-[1.25rem_minmax(0,1fr)] items-start gap-x-2 py-1.5 text-xs min-w-0">
 								<span class="font-mono text-slate-400">#{index + 1}</span>
 								<div class="flex flex-col gap-0.5 min-w-0">
 									<div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 min-w-0">
@@ -198,7 +198,7 @@
 										</span>
 										{#if resolver.domain}
 											<span
-												class="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] text-slate-600 dark:text-slate-300 truncate max-w-[10rem]"
+												class="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-xs text-slate-600 dark:text-slate-300 truncate max-w-[10rem]"
 												title="Search domain"
 											>
 												{resolver.domain}
@@ -218,7 +218,7 @@
 						{/each}
 					</ol>
 				{:else}
-					<p class="text-[11px] text-slate-500 dark:text-slate-400">No resolver order available.</p>
+					<p class="text-xs text-slate-500 dark:text-slate-400">No resolver order available.</p>
 				{/if}
 			</section>
 
@@ -230,7 +230,7 @@
 					<span class="text-xs font-semibold text-slate-800 dark:text-slate-200">resolv.conf</span>
 				</div>
 				{#if report.resolvConfDns.length}
-					<div class="grid grid-cols-[5.5rem_minmax(0,1fr)] items-baseline gap-x-2 text-[11px] min-w-0">
+					<div class="grid grid-cols-[5.5rem_minmax(0,1fr)] items-baseline gap-x-2 text-xs min-w-0">
 						<span class="text-slate-500 dark:text-slate-400">Nameservers</span>
 						<span
 							class="font-mono text-slate-700 dark:text-slate-300 truncate"
@@ -240,10 +240,10 @@
 						</span>
 					</div>
 				{:else}
-					<p class="text-[11px] text-slate-500 dark:text-slate-400">No nameserver in resolv.conf.</p>
+					<p class="text-xs text-slate-500 dark:text-slate-400">No nameserver in resolv.conf.</p>
 				{/if}
 				{#if report.resolvConfSearch.length}
-					<div class="grid grid-cols-[5.5rem_minmax(0,1fr)] items-baseline gap-x-2 text-[11px] min-w-0">
+					<div class="grid grid-cols-[5.5rem_minmax(0,1fr)] items-baseline gap-x-2 text-xs min-w-0">
 						<span class="text-slate-500 dark:text-slate-400">Search</span>
 						<span
 							class="font-mono text-slate-700 dark:text-slate-300 truncate"
@@ -256,7 +256,7 @@
 			</section>
 
 			{#if report.notes.length}
-				<ul class="flex flex-col gap-1 pl-4 list-disc text-[11px] text-slate-400 dark:text-slate-500">
+				<ul class="flex flex-col gap-1 pl-4 list-disc text-xs text-slate-400 dark:text-slate-500">
 					{#each report.notes as note (note)}
 						<li>{note}</li>
 					{/each}

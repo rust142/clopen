@@ -66,7 +66,7 @@
 				</p>
 			</div>
 		{:else if resolveReport}
-			<div class="flex items-center gap-2 px-1 text-[11px] text-slate-500 dark:text-slate-400">
+			<div class="flex items-center gap-2 px-1 text-xs text-slate-500 dark:text-slate-400">
 				<span class="font-mono truncate">{resolveReport.host}</span>
 				<span class="shrink-0">·</span>
 				<span class="shrink-0 font-mono text-violet-600 dark:text-violet-400">ALL</span>
@@ -96,19 +96,19 @@
 								CDN hint
 							</span>
 							<span
-								class="px-1.5 py-0.5 rounded-md bg-violet-500/10 text-[11px] font-medium text-violet-700 dark:text-violet-300"
+								class="px-1.5 py-0.5 rounded-md bg-violet-500/10 text-xs font-medium text-violet-700 dark:text-violet-300"
 							>
 								{resolveReport.cdn.provider}
 							</span>
-							<span class="font-mono text-[10px] text-slate-500 dark:text-slate-400 break-all">
+							<span class="font-mono text-xs text-slate-500 dark:text-slate-400 break-all">
 								{resolveReport.cdn.evidence}
 							</span>
 						</div>
 					{/if}
 					{#if resolveReport.cnameChain.length}
 						<div class="flex flex-col gap-1">
-							<span class="text-[11px] text-slate-500 dark:text-slate-400">CNAME chain</span>
-							<div class="flex flex-wrap items-center gap-1 font-mono text-[11px] min-w-0">
+							<span class="text-xs text-slate-500 dark:text-slate-400">CNAME chain</span>
+							<div class="flex flex-wrap items-center gap-1 font-mono text-xs min-w-0">
 								{#each resolveReport.cnameChain as name, index (name + index)}
 									{#if index > 0}
 										<span class="text-slate-400 dark:text-slate-600">→</span>
@@ -124,12 +124,12 @@
 					{/if}
 					{#if resolveReport.addresses.length}
 						<div class="flex flex-col gap-1">
-							<span class="text-[11px] text-slate-500 dark:text-slate-400">
+							<span class="text-xs text-slate-500 dark:text-slate-400">
 								Addresses ({resolveReport.addresses.length})
 							</span>
 							<div class="flex flex-wrap gap-1">
 								{#each resolveReport.addresses as address (address)}
-									<span class="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono text-[11px] text-slate-700 dark:text-slate-300">
+									<span class="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono text-xs text-slate-700 dark:text-slate-300">
 										{address}
 									</span>
 								{/each}
@@ -155,7 +155,7 @@
 								class="grid grid-cols-[3.5rem_minmax(0,1fr)] items-start gap-x-2 py-1.5 min-w-0"
 							>
 								<span
-									class="justify-self-start px-1.5 py-0.5 rounded-md bg-violet-500/10 font-mono text-[10px] text-violet-700 dark:text-violet-300"
+									class="justify-self-start px-1.5 py-0.5 rounded-md bg-violet-500/10 font-mono text-xs text-violet-700 dark:text-violet-300"
 								>
 									{record.type}
 								</span>
@@ -168,7 +168,7 @@
 				</section>
 			{/each}
 		{:else if report}
-			<div class="flex items-center gap-2 px-1 text-[11px] text-slate-500 dark:text-slate-400">
+			<div class="flex items-center gap-2 px-1 text-xs text-slate-500 dark:text-slate-400">
 				<span class="font-mono truncate">{report.host}</span>
 				<span class="shrink-0">·</span>
 				<span class="shrink-0 font-mono text-violet-600 dark:text-violet-400">{report.type}</span>
@@ -188,7 +188,7 @@
 					</span>
 				</div>
 				{#if report.error}
-					<p class="text-[11px] text-amber-600 dark:text-amber-400 break-words">
+					<p class="text-xs text-amber-600 dark:text-amber-400 break-words">
 						{report.error}
 					</p>
 				{:else if report.records.length}
@@ -196,7 +196,7 @@
 						{#each report.records as record, index (index)}
 							<li class="flex items-start gap-2 py-1.5 min-w-0">
 								<span
-									class="shrink-0 px-1.5 py-0.5 rounded-md bg-violet-500/10 font-mono text-[10px] text-violet-700 dark:text-violet-300"
+									class="shrink-0 px-1.5 py-0.5 rounded-md bg-violet-500/10 font-mono text-xs text-violet-700 dark:text-violet-300"
 								>
 									{record.type}
 								</span>
@@ -207,7 +207,7 @@
 						{/each}
 					</ul>
 				{:else}
-					<p class="text-[11px] text-slate-500 dark:text-slate-400">
+					<p class="text-xs text-slate-500 dark:text-slate-400">
 						No {report.type} records returned.
 					</p>
 				{/if}

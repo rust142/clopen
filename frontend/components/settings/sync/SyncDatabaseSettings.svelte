@@ -306,7 +306,7 @@ import {
 		<div class="flex items-start gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-700/60">
 			<div class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-500/10 text-violet-500"><Icon name="lucide:database" class="h-4 w-4" /></div>
 			<div class="min-w-0 flex-1">
-				<h4 class="text-[13px] font-semibold text-slate-900 dark:text-slate-100">Full database backup</h4>
+				<h4 class="text-sm font-semibold text-slate-900 dark:text-slate-100">Full database backup</h4>
 			</div>
 		</div>
 		<div class="flex flex-wrap justify-end gap-2 px-4 py-3">
@@ -332,7 +332,7 @@ import {
 			<div class="flex items-start gap-3">
 				<div class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-500/10 text-violet-500"><Icon name="lucide:archive" class="h-4 w-4" /></div>
 				<div class="min-w-0 flex-1">
-					<h4 class="text-[13px] font-semibold text-slate-900 dark:text-slate-100">Selected backup</h4>
+					<h4 class="text-sm font-semibold text-slate-900 dark:text-slate-100">Selected backup</h4>
 					<p class="mt-0.5 truncate text-sm text-slate-700 dark:text-slate-300" title={selectedFile.name}>{selectedFile.name}</p>
 					<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">{formatMib(selectedFile.size)} · Exported {new Date(backupPreview.createdAt).toLocaleString()}</p>
 					<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">app.db {formatMib(backupPreview.databaseBytes)} · secret.key included</p>
@@ -351,7 +351,7 @@ import {
 			<div class="flex items-start gap-3 px-4 py-3">
 				<div class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-500/10 text-violet-500"><Icon name="lucide:refresh-cw" class="h-4 w-4" /></div>
 				<div class="min-w-0 flex-1">
-					<h4 class="text-[13px] font-semibold text-slate-900 dark:text-slate-100">Clone production into dev</h4>
+					<h4 class="text-sm font-semibold text-slate-900 dark:text-slate-100">Clone production into dev</h4>
 					{#if pending}<p class="mt-0.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">A database update is staged. Restart Clopen, then reload this page.</p>{/if}
 				</div>
 				<button type="button" onclick={chooseProductionClone} disabled={cloningProduction || pending} class="shrink-0 inline-flex items-center gap-1.5 rounded-lg border border-violet-500/30 px-3 py-1.5 text-xs font-semibold text-violet-700 enabled:hover:bg-violet-500/10 dark:text-violet-300 cursor-pointer disabled:cursor-not-allowed disabled:opacity-45">

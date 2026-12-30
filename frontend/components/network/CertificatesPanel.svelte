@@ -55,7 +55,7 @@
 		spellcheck={false}
 	></textarea>
 	<div class="flex items-center justify-between gap-2">
-		<span class="text-[11px] text-slate-500 dark:text-slate-400">
+		<span class="text-xs text-slate-500 dark:text-slate-400">
 			Up to 12 targets · one per line, comma or semicolon
 		</span>
 		<button
@@ -97,7 +97,7 @@
 			</div>
 		{:else if report}
 			<div
-				class="flex items-center justify-between gap-2 px-1 text-[11px] text-slate-500 dark:text-slate-400"
+				class="flex items-center justify-between gap-2 px-1 text-xs text-slate-500 dark:text-slate-400"
 			>
 				<div class="flex items-center gap-2">
 					<span class="px-1.5 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
@@ -136,7 +136,7 @@
 								{entry.host}:{entry.port}
 							</span>
 							<span
-								class="ml-auto shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-semibold {TONE[
+								class="ml-auto shrink-0 px-1.5 py-0.5 rounded-md text-xs font-semibold {TONE[
 									entry.status
 								]}"
 							>
@@ -145,11 +145,11 @@
 						</div>
 
 						{#if entry.error}
-							<p class="text-[11px] text-rose-700 dark:text-rose-300 break-words">{entry.error}</p>
+							<p class="text-xs text-rose-700 dark:text-rose-300 break-words">{entry.error}</p>
 						{/if}
 
 						{#if entry.subject || entry.issuer}
-							<dl class="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px]">
+							<dl class="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
 								<div class="flex flex-col min-w-0">
 									<dt class="text-slate-500 dark:text-slate-400">Subject</dt>
 									<dd class="text-slate-800 dark:text-slate-200 truncate" title={entry.subject ?? ''}>
@@ -185,7 +185,7 @@
 						{/if}
 
 						{#if entry.san.length}
-							<p class="flex items-baseline gap-1 text-[11px] text-slate-500 dark:text-slate-400 min-w-0">
+							<p class="flex items-baseline gap-1 text-xs text-slate-500 dark:text-slate-400 min-w-0">
 								<span class="shrink-0">SAN</span>
 								<span class="break-words">{entry.san.slice(0, 6).join(', ')}{entry.san.length > 6
 									? ` +${entry.san.length - 6} more`
@@ -196,7 +196,7 @@
 						{#if entry.chain.length > 1}
 							<button
 								type="button"
-								class="flex items-center gap-1 self-start h-6 px-1.5 rounded-md bg-transparent border-none text-[11px] font-medium text-violet-600 dark:text-violet-400 cursor-pointer hover:bg-violet-500/10"
+								class="flex items-center gap-1 self-start h-6 px-1.5 rounded-md bg-transparent border-none text-xs font-medium text-violet-600 dark:text-violet-400 cursor-pointer hover:bg-violet-500/10"
 								onclick={() => toggle(entry)}
 								aria-expanded={Boolean(expanded[key])}
 							>
@@ -209,11 +209,11 @@
 							{#if expanded[key]}
 								<ol class="flex flex-col gap-1 pl-2 border-l border-slate-200 dark:border-slate-800">
 									{#each entry.chain as cert, index (index)}
-										<li class="flex flex-col text-[11px] min-w-0">
+										<li class="flex flex-col text-xs min-w-0">
 											<span class="text-slate-800 dark:text-slate-200 truncate">
 												{index + 1}. {cert.subject ?? 'unknown'}
 												{#if cert.isCA}
-													<span class="text-[10px] text-slate-400">CA</span>
+													<span class="text-xs text-slate-400">CA</span>
 												{/if}
 											</span>
 											<span class="text-slate-500 dark:text-slate-400 truncate">

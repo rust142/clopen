@@ -195,12 +195,12 @@
 		<div class="flex flex-wrap items-center justify-end gap-2 pr-2">
 			{#if editingDraftId && hasComposerContent && canSave && !saving}
 				<span class="ml-2 mr-auto inline-flex items-center gap-1.5 px-2 py-0.5 text-xs text-slate-500 dark:text-slate-400">
-					Press <kbd class="rounded border border-slate-300 bg-slate-50 px-1 py-0.5 text-[10px] font-semibold leading-none text-slate-600 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300">Enter</kbd> to save
+					Press <kbd class="rounded border border-slate-300 bg-slate-50 px-1 py-0.5 text-xs font-semibold leading-none text-slate-600 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300">Enter</kbd> to save
 				</span>
 			{/if}
 			<button type="button" onclick={() => { isOpen = !isOpen; if (isOpen && chatSessionId) void refresh(chatSessionId); }} aria-expanded={isOpen} class="inline-flex h-6 items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-semibold text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200 cursor-pointer">
 				<Icon name={isOpen ? 'lucide:chevron-down' : 'lucide:bookmark'} class="h-3.5 w-3.5" />Saved drafts
-				{#if drafts.length > 0}<span class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-slate-200 px-1 text-[10px] font-bold leading-none text-slate-700 dark:bg-slate-700 dark:text-slate-200">{drafts.length}</span>{/if}
+				{#if drafts.length > 0}<span class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-slate-200 px-1 text-xs font-bold leading-none text-slate-700 dark:bg-slate-700 dark:text-slate-200">{drafts.length}</span>{/if}
 			</button>
 			{#if canSave && (hasComposerContent || editingDraftId)}
 				<button type="button" onclick={() => editingDraftId ? cancelDraftEdit() : void saveCurrentDraft()} disabled={saving || (!editingDraftId && !hasComposerContent)} aria-label={saving ? 'Saving draft' : editingDraftId ? 'Cancel draft edit' : 'Save draft'} title={saving ? 'Saving draft' : editingDraftId ? 'Cancel draft edit' : 'Save draft'} class="relative right-2 inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 {editingDraftId ? 'text-slate-500 hover:bg-slate-200 dark:text-slate-400 dark:hover:bg-slate-700' : 'text-violet-700 hover:bg-violet-500/10 dark:text-violet-300'}">
@@ -223,7 +223,7 @@
 								<div class="min-w-0 flex-1 pl-1.5">
 									<div class="flex min-w-0 items-center gap-1.5">
 										<p class="truncate text-xs font-semibold text-slate-800 dark:text-slate-100 {sentDraftIds.includes(draft.id) ? 'line-through opacity-50' : ''}" title={draft.title}>{draft.title}</p>
-										{#if editingDraftId === draft.id}<span class="shrink-0 rounded bg-violet-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:text-violet-300">Editing</span>{/if}
+										{#if editingDraftId === draft.id}<span class="shrink-0 rounded bg-violet-500/10 px-1.5 py-0.5 text-xs font-semibold text-violet-700 dark:text-violet-300">Editing</span>{/if}
 									</div>
 								</div>
 								<div class="flex shrink-0 items-center gap-0.5">

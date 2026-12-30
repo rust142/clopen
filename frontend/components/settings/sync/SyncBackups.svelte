@@ -144,7 +144,7 @@
 						<Icon name={backup.source === 'backup-restore' ? 'lucide:archive-restore' : 'lucide:database'} class="w-4 h-4" />
 					</div>
 					<div class="min-w-0 flex-1">
-						<p class="truncate text-[13px] font-semibold text-slate-900 dark:text-slate-100">{labelFor(backup)}</p>
+						<p class="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">{labelFor(backup)}</p>
 						<p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
 							{createdAtLabel(backup.createdAt)} <span aria-hidden="true">·</span> {formatBytes(backup.sizeBytes)}
 						</p>

@@ -34,7 +34,7 @@
 				<p class="text-xs text-slate-500 dark:text-slate-400 max-w-xs">
 					Trace the router hops between this machine and a host.
 				</p>
-				<p class="text-[11px] text-slate-400 dark:text-slate-500 max-w-xs">
+				<p class="text-xs text-slate-400 dark:text-slate-500 max-w-xs">
 					Up to 20 hops per run. Silent hops stay in the list as timeouts.
 				</p>
 			</div>
@@ -49,7 +49,7 @@
 			<section
 				class="flex flex-col gap-2 p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
 			>
-				<div class="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+				<div class="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
 					<Icon name="lucide:route" class="w-4 h-4 shrink-0 text-violet-500" />
 					<span class="font-mono truncate text-slate-700 dark:text-slate-300">{report.host}</span>
 					<span class="ml-auto shrink-0">{report.hops.length} hops · {report.ms} ms</span>
@@ -60,7 +60,7 @@
 							<li
 								class="grid grid-cols-[1.5rem_minmax(0,11rem)_minmax(0,1fr)_4.5rem] items-center gap-x-2 py-1.5 min-w-0"
 							>
-								<span class="font-mono text-[11px] text-slate-400">{hop.hop}</span>
+								<span class="font-mono text-xs text-slate-400">{hop.hop}</span>
 								{#if hop.timedOut}
 									<span class="text-xs text-amber-600 dark:text-amber-400">* timeout</span>
 									<span></span>
@@ -72,20 +72,20 @@
 										{hop.ip ?? hop.host ?? 'unknown'}
 									</span>
 									<span
-										class="text-[11px] text-slate-500 dark:text-slate-400 truncate"
+										class="text-xs text-slate-500 dark:text-slate-400 truncate"
 										title={hop.host && hop.ip && hop.host !== hop.ip ? hop.host : ''}
 									>
 										{hop.host && hop.ip && hop.host !== hop.ip ? hop.host : ''}
 									</span>
 								{/if}
-								<span class="font-mono text-[11px] text-slate-500 dark:text-slate-400 text-right">
+								<span class="font-mono text-xs text-slate-500 dark:text-slate-400 text-right">
 									{hop.rttMs !== null ? `${hop.rttMs} ms` : '—'}
 								</span>
 							</li>
 						{/each}
 					</ol>
 				{:else}
-					<p class="text-[11px] text-slate-500 dark:text-slate-400">
+					<p class="text-xs text-slate-500 dark:text-slate-400">
 						Traceroute produced no hops.
 					</p>
 				{/if}

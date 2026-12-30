@@ -27,7 +27,7 @@
 <div
 	class="flex items-center justify-between gap-2 px-3 py-2 shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
 >
-	<div class="flex items-center gap-2 min-w-0 text-[11px] text-slate-500 dark:text-slate-400">
+	<div class="flex items-center gap-2 min-w-0 text-xs text-slate-500 dark:text-slate-400">
 		<Icon name="lucide:table-2" class="w-3.5 h-3.5 shrink-0 text-violet-500" />
 		<span class="text-xs font-semibold text-slate-800 dark:text-slate-200 shrink-0">Neighbours</span>
 		{#if report}
@@ -88,7 +88,7 @@
 				</div>
 				{#if entries.length}
 					<div
-						class="grid {COLS} items-center gap-x-2 px-0.5 text-[10px] uppercase tracking-wide text-slate-400 dark:text-slate-500"
+						class="grid {COLS} items-center gap-x-2 px-0.5 text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500"
 					>
 						<span>Address</span>
 						<span>Scope</span>
@@ -108,7 +108,7 @@
 									{entry.ip}
 								</span>
 								<span
-									class="text-[10px]
+									class="text-xs
 										{entry.local
 										? 'text-emerald-600 dark:text-emerald-400'
 										: 'text-slate-400 dark:text-slate-500'}"
@@ -119,28 +119,28 @@
 									{entry.local ? 'local' : 'routed'}
 								</span>
 								<span
-									class="font-mono text-[11px] text-slate-600 dark:text-slate-400 truncate"
+									class="font-mono text-xs text-slate-600 dark:text-slate-400 truncate"
 									title={entry.mac}
 								>
 									{entry.mac}
 								</span>
 								<span
-									class="text-[11px] text-slate-500 dark:text-slate-400 truncate"
+									class="text-xs text-slate-500 dark:text-slate-400 truncate"
 									title={entry.vendor ?? 'No vendor for this prefix'}
 								>
 									{entry.vendor ?? '—'}
 								</span>
 								<span
-									class="text-[11px] text-slate-700 dark:text-slate-300 truncate"
+									class="text-xs text-slate-700 dark:text-slate-300 truncate"
 									title={entry.hostname ?? 'No reverse name'}
 								>
 									{entry.hostname ?? '—'}
 								</span>
 								{#if entry.deviceType === 'unknown'}
-									<span class="text-[11px] text-slate-400 dark:text-slate-500">—</span>
+									<span class="text-xs text-slate-400 dark:text-slate-500">—</span>
 								{:else}
 									<span
-										class="inline-flex items-center gap-1 justify-self-start px-1.5 py-0.5 rounded-md bg-sky-500/10 text-[10px] text-sky-700 dark:text-sky-300 max-w-full"
+										class="inline-flex items-center gap-1 justify-self-start px-1.5 py-0.5 rounded-md bg-sky-500/10 text-xs text-sky-700 dark:text-sky-300 max-w-full"
 										title="Likely {meta.label}: guessed from hostname and vendor prefix, not probed"
 									>
 										<Icon name={meta.icon} class="w-3 h-3 shrink-0" />
@@ -151,12 +151,12 @@
 						{/each}
 					</ul>
 				{:else}
-					<p class="text-[11px] text-slate-500 dark:text-slate-400">
+					<p class="text-xs text-slate-500 dark:text-slate-400">
 						No neighbours learned yet: ping an address on the LAN, then refresh.
 					</p>
 				{/if}
 			</section>
-			<p class="px-1 text-[11px] text-slate-400 dark:text-slate-500">
+			<p class="px-1 text-xs text-slate-400 dark:text-slate-500">
 				ARP answers only on this segment; behind a router the MAC belongs to the router hop.
 				Device types are guessed from hostname and vendor prefix, so randomised MACs can be wrong.
 			</p>
