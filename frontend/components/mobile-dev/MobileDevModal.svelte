@@ -8,7 +8,7 @@
 	import FlutterRunControls from './FlutterRunControls.svelte';
 	import FlutterCommands from './FlutterCommands.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
-	import { openStackEntry } from '$frontend/stores/ui/settings-modal.svelte';
+	import { openInstallSettings } from '$frontend/stores/ui/settings-modal.svelte';
 	import { restoreFlutterRun } from '$frontend/stores/features/flutter-run.svelte';
 	import { mobileDevState, setMobileDevProjectTarget } from '$frontend/stores/features/mobile-dev.svelte';
 	import type { MobileDevInspection, MobileFlutterProjectScan, MobileFvmState } from '$shared/types/mobile-dev';
@@ -66,7 +66,7 @@
 
 	function manageTools(): void {
 		onClose();
-		openStackEntry('mobile-dev');
+		openInstallSettings('mobile-dev');
 	}
 
 	async function refresh(): Promise<void> {
